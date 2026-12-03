@@ -32,7 +32,7 @@
 개발자 서버로는 아무것도 보내지 않습니다. 소스 코드: https://github.com/jiji-hoon96/lecture-translator
 ```
 
-이미지(직접 찍어야 한다):
+이미지는 `scripts/store-images.mjs` 가 실제 확장을 띄워 `dist/store-images/` 에 만든다(유료 강의 화면 없이 가짜 강의 페이지로 찍는다):
 
 - 아이콘 128x128: `icons/icon128.png`
 - 스크린샷 1280x800, 1장 이상 5장 이하. 유료 강의 화면이 찍히지 않게 한다. 직접 만든 시험 페이지나 공개 YouTube 영상을 쓴다
