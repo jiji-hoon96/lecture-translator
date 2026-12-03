@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Lecture Translator (EN → KO)",
   "version": "0.2.0",
-  "description": "영어 강의 오디오를 실시간으로 받아 적고 소프트웨어 용어에 맞춰 한국어로 번역해 이중 자막으로 보여줍니다.",
+  "description": "영어 개발 강의 영상에 한국어 번역 자막을 띄웁니다. 사이트 자막 파일이나 YouTube 자막을 내 AI 번역 키로 개발 용어에 맞춰 옮깁니다.",
   "permissions": [
     "tabCapture",
     "offscreen",
