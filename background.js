@@ -127,7 +127,7 @@ async function probeStt(wsUrl, ms = 1500) {
 const STT_DOWN = [
   '이 영상에서 번역할 자막을 찾지 못해 소리를 직접 받아써야 하는데, 받아쓰기 프로그램(로컬 음성 인식 서버)이 꺼져 있습니다.',
   '플레이어에 자막(CC) 버튼이 있으면 켜고 영상을 재생한 뒤 다시 시작해 보세요.',
-  '자막이 없는 영상이면 터미널에서 server/run.sh 를 실행한 뒤 다시 시작하세요.',
+  '자막이 없는 영상이면 로컬 음성 인식 서버를 켠 뒤 다시 시작하세요. 설치와 실행 방법은 GitHub 의 lecture-translator README 에 있습니다.',
 ].join('\n');
 
 async function start(tabId) {
@@ -164,7 +164,7 @@ async function start(tabId) {
   if (gen !== startGen) return { ok: false, error: '시작을 취소했습니다.' };
   if (settings.sttProvider === 'deepgram' ? !settings.deepgramKey : !(await probeStt(settings.localSttUrl || 'ws://localhost:8765'))) {
     // 자막을 언어 때문에 건너뛰었으면 그 안내가 먼저다. CC 를 켜라는 일반 안내는 이 경우 맞지 않는다
-    if (langSkip) return { ok: false, error: `${langSkip}\n자막 없이 소리를 받아쓰려면 터미널에서 server/run.sh 를 실행한 뒤 다시 시작하세요.` };
+    if (langSkip) return { ok: false, error: `${langSkip}\n자막 없이 소리를 받아쓰려면 로컬 음성 인식 서버를 켠 뒤 다시 시작하세요(방법은 GitHub 의 lecture-translator README).` };
     return { ok: false, error: settings.sttProvider === 'deepgram' ? '음성 인식(Deepgram) API 키가 없습니다. 설정에서 키를 넣은 뒤 다시 시작하세요.' : STT_DOWN };
   }
   // 한 번의 실행을 가리키는 값. 자막 메시지에 실려 와서, 중지한 뒤 늦게 온 번역이 새 기록에 섞이지 않게 한다
