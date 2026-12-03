@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- 16·32px 용 단순한 판: 배지를 키우고 선을 굵게, 말풍선 안 줄은 하나만 -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#30343f"/>
+      <stop offset="1" stop-color="#17191f"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="128" height="128" rx="30" fill="url(#bg)"/>
+  <path d="M18 30h44a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10H40L26 84V72h-8A10 10 0 0 1 8 62V40a10 10 0 0 1 10-10z" fill="#fff" fill-opacity=".38"/>
+  <path d="M44 56h64a12 12 0 0 1 12 12v26a12 12 0 0 1-12 12h-6v14L86 106H44a12 12 0 0 1-12-12V68a12 12 0 0 1 12-12z" fill="#fff"/>
+  <rect x="48" y="74" width="52" height="14" rx="7" fill="#edb417"/>
+  <circle cx="96" cy="30" r="27" fill="#fad03e" stroke="#272a33" stroke-width="6"/>
+  <path d="M82.84 25.21A14 14 0 0 1 106.72 21.00" stroke="#1c1e24" stroke-width="7.5" fill="none" stroke-linecap="round"/>
+  <path d="M113.67 29.27L112.08 13.38L98.29 24.95Z" fill="#1c1e24" stroke="#1c1e24" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M109.16 34.79A14 14 0 0 1 85.28 39.00" stroke="#1c1e24" stroke-width="7.5" fill="none" stroke-linecap="round"/>
+  <path d="M78.33 30.73L79.92 46.62L93.71 35.05Z" fill="#1c1e24" stroke="#1c1e24" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

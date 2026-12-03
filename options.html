@@ -1,0 +1,99 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>Lecture Translator 설정</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --fg:#1c1f24; --muted:#5f646c; --line:#dcdfe4; --accent:#2a62e0; --field:#f6f7f9; --ok:#1d7a45; --fail:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1d22; --fg:#e8e9ec; --muted:#a3a9b1; --line:#363a42; --field:#24272e; --ok:#5fd08f; --fail:#ff8a80; } }
+  body { max-width: 680px; margin: 40px auto; padding: 0 20px; font: 14px/1.6 "Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  h1 { font-size: 22px; margin: 0 0 6px; } h2 { font-size: 15px; margin: 32px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  label { display: block; margin: 12px 0 4px; font-weight: 600; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); color: var(--fg); font: inherit; }
+  button { margin-top: 24px; padding: 11px 20px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  #saved { margin-left: 12px; color: var(--ok); }
+  #test { margin-left: 8px; }
+  #testResult { margin-top: 10px; min-height: 1.6em; }
+  #testResult.ok { color: var(--ok); } #testResult.fail { color: var(--fail); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  label.check input { width: auto; margin: 0; }
+  #sessions { list-style: none; margin: 0; padding: 0; }
+  #sessions li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  #sessions .meta { flex: 1; min-width: 0; }
+  #sessions .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sessions .sub { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  #sessions button { margin: 0; padding: 6px 11px; font-size: 13px; font-weight: 500; }
+  #sessions button.secondary, button.secondary { background: none; border: 1px solid var(--line); color: var(--fg); }
+  button.small { margin: 8px 8px 0 0; padding: 6px 11px; font-size: 13px; font-weight: 500; }
+  #usage { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  #usage th, #usage td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+  #usage th:first-child, #usage td:first-child { text-align: left; }
+  #usage th { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+  #usageModels { margin-top: 8px; }
+</style></head><body>
+  <h1>Lecture Translator 설정</h1>
+  <p class="hint">키는 이 브라우저의 확장 저장소(chrome.storage.local)에만 저장됩니다. 자막 글자 크기, 너비, 줄 수는 자막에 마우스를 올리면 나오는 도구 막대에서 바꿉니다.</p>
+
+  <p id="managedNote" class="hint" hidden>번역 모델과 API 키는 팀 공용 설정으로 고정되어 있습니다.</p>
+  <section id="modelSection">
+  <h2>번역 모델</h2>
+  <div class="row">
+    <div><label for="llmProvider">API 형식</label>
+      <select id="llmProvider"><option value="openai">OpenAI 호환 (OpenAI / vLLM / Ollama / 자체 서버)</option><option value="anthropic">Anthropic</option></select></div>
+    <div><label for="llmModel">모델 이름</label><input id="llmModel" placeholder="예: gpt-4o-mini, claude-haiku-5-5, qwen2.5:14b"></div>
+  </div>
+  <label for="llmBaseUrl">Base URL (비우면 공식 엔드포인트)</label>
+  <input id="llmBaseUrl" placeholder="예: http://localhost:11434/v1  또는  https://my-llm.example.com/v1">
+  <label for="llmKey">API 키 (로컬 서버면 비워도 됨)</label>
+  <input id="llmKey" type="password" autocomplete="off">
+  </section>
+
+  <h2>언어</h2>
+  <div class="row">
+    <div><label for="sourceLang">강의 언어</label><select id="sourceLang"></select></div>
+    <div><label for="targetLang">자막 언어</label><select id="targetLang"></select></div>
+  </div>
+  <p class="hint">강의 언어는 음성 인식과 YouTube 자막 고르기에, 자막 언어는 번역·설명·요약 노트에 쓰입니다. 바꾸면 다음에 자막을 시작할 때부터 적용됩니다.</p>
+
+  <h2>음성 인식</h2>
+  <p class="hint">자막 파일이나 YouTube 자막이 없는 영상에서만 씁니다. 소리를 받아써서 번역합니다.</p>
+  <div class="row">
+    <div><label for="sttProvider">받아쓰기 방식</label>
+      <select id="sttProvider"><option value="local">로컬 Whisper (무료, Apple Silicon Mac, server/run.sh 실행 필요)</option><option value="deepgram">Deepgram (유료 API 키 필요)</option></select></div>
+    <div id="localSttRow"><label for="localSttUrl">로컬 서버 주소</label><input id="localSttUrl" placeholder="ws://localhost:8765"></div>
+    <div id="deepgramRow" hidden><label for="deepgramKey">Deepgram API 키</label><input id="deepgramKey" type="password" autocomplete="off"></div>
+  </div>
+
+  <h2>번역 품질</h2>
+  <label for="topic">강의 주제 (프롬프트에 포함돼 용어 선택에 도움)</label>
+  <input id="topic" placeholder="예: React 상태 관리와 서버 컴포넌트">
+  <label for="termStyle">개발 용어 표기</label>
+  <select id="termStyle">
+    <option value="balanced">균형 (추천): 코드 이름만 영어로 두고, 라우팅처럼 굳은 말은 한글로, 나머지는 우리말로</option>
+    <option value="english">영어 많이: closure, promise 같은 개념어까지 영어로</option>
+    <option value="korean">우리말 많이: 코드 이름 말고는 최대한 우리말로 (클로저, 상속, 지연 시간)</option>
+  </select>
+  <p class="hint">「지연 시간」, 「의도」처럼 평범한 말은 어느 방식이든 번역합니다. 바꾸면 다음에 자막을 시작할 때부터 적용되고, 이미 번역해 둔 강의도 다시 번역합니다.</p>
+
+  <button id="save">설정 저장</button>
+  <button id="test" class="secondary" title="지금 입력한 값으로 짧은 번역 요청을 하나 보내 봅니다">연결 시험</button>
+  <span id="saved" role="status"></span>
+  <p id="testResult" class="hint" role="status"></p>
+
+  <h2>번역 사용량</h2>
+  <p class="hint">이 확장이 번역 API 응답에서 받은 토큰 수를 이 브라우저에 모은 값입니다.</p>
+  <table id="usage"><thead><tr><th></th><th>호출</th><th>입력 토큰</th><th>출력 토큰</th></tr></thead><tbody></tbody></table>
+  <div id="usageModels" class="hint"></div>
+  <p id="gatewaySpend" class="hint"></p>
+  <button id="refreshSpend" class="secondary small">게이트웨이 비용 새로고침</button>
+  <button id="resetUsage" class="secondary small">토큰 기록 초기화</button>
+
+  <h2>강의 기록</h2>
+  <p class="hint">자막을 켠 동안 확정된 문장과 번역이 자동 저장됩니다. 최근 20개까지 보관합니다. 페이지에서 영상을 찾으면 시간은 영상 재생 시각 기준이고, 못 찾으면 자막을 시작한 시점 기준입니다.</p>
+  <ul id="sessions"></ul>
+  <p id="noSessions" class="hint">저장된 기록이 없습니다.</p>
+  <script src="lib/managed.js"></script>
+  <script src="lib/transcript.js"></script>
+  <script src="lib/usage.js"></script>
+  <script src="lib/langs.js"></script>
+  <script src="lib/translator.js"></script>
+  <script src="options.js"></script>
+</body></html>

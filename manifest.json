@@ -1,0 +1,103 @@
+{
+  "manifest_version": 3,
+  "name": "Lecture Translator (EN → KO)",
+  "version": "0.2.0",
+  "description": "영어 강의 오디오를 실시간으로 받아 적고 소프트웨어 용어에 맞춰 한국어로 번역해 이중 자막으로 보여줍니다.",
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Lecture Translator",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "24": "icons/icon24.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "64": "icons/icon64.png",
+      "96": "icons/icon96.png"
+    }
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "lib/audio.js",
+        "lib/stt.js",
+        "lib/stt_local.js",
+        "lib/usage.js",
+        "lib/langs.js",
+        "lib/translator.js",
+        "lib/pipeline.js",
+        "lib/transcript.js",
+        "lib/captions.js",
+        "content.js",
+        "region.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "lib/keyguard.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "glossary.json",
+        "worklet/pcm-capture.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "commands": {
+    "toggle-overlay": {
+      "suggested_key": {
+        "default": "Alt+T"
+      },
+      "description": "자막 오버레이 보이기/숨기기"
+    },
+    "toggle-panel": {
+      "suggested_key": {
+        "default": "Alt+L"
+      },
+      "description": "강의 기록 패널 열기/닫기"
+    },
+    "region-translate": {
+      "suggested_key": {
+        "default": "Alt+S"
+      },
+      "description": "화면 일부를 골라 번역"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

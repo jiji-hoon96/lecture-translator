@@ -1,0 +1,101 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<style>
+  /* 중립색은 hue 265 한 축에서 밝기만 바꾼다. 라이트와 다크는 같은 이름의 토큰을 쓴다.
+     강조색(accent)은 주 동작 하나에만, 초록은 듣는 중, 빨강은 오류와 중지에만 쓴다 */
+  :root {
+    --bg: oklch(0.99 0.003 265);
+    --surface: oklch(0.965 0.005 265);
+    --selected: oklch(0.93 0.008 265);
+    --line: oklch(0.91 0.006 265);
+    --text: oklch(0.22 0.01 265);
+    --muted: oklch(0.52 0.012 265);
+    --faint: oklch(0.55 0.01 265);
+    /* 대표색은 자막의 전통색인 노랑. 밝은 배경에서는 대비를 위해 호박색 쪽으로 내린다 */
+    --accent: oklch(0.8 0.16 85);
+    --on-accent: oklch(0.2 0.01 265);
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+    --live: oklch(0.5 0.13 150);
+    --danger: oklch(0.56 0.19 25);
+    --kbd-bg: oklch(0.95 0.005 265);
+    --kbd-ring: 0 0 0 1px oklch(0.88 0.006 265);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: oklch(0.2 0.008 265);
+      --surface: oklch(0.235 0.009 265);
+      --selected: oklch(0.29 0.011 265);
+      --line: oklch(0.3 0.01 265);
+      --text: oklch(0.95 0.004 265);
+      --muted: oklch(0.7 0.01 265);
+      --faint: oklch(0.66 0.01 265);
+      --accent: oklch(0.87 0.16 92);
+      --on-accent: oklch(0.18 0.01 265);
+      --live: oklch(0.74 0.13 150);
+      --danger: oklch(0.7 0.15 25);
+      --kbd-bg: oklch(0.27 0.01 265);
+      --kbd-ring: 0 0 0 1px oklch(0.34 0.01 265);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { width: 380px; margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.45 "Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .search { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+  .search svg { flex: none; color: var(--faint); }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 15px; }
+  .search input::placeholder { color: var(--faint); }
+  .status { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+  .status[data-state="live"] { color: var(--live); }
+  .status[data-state="live"]::before { background: var(--live); }
+  .status[data-state="error"] { color: var(--danger); }
+  .status[data-state="error"]::before { background: var(--danger); }
+
+  .list { max-height: 360px; overflow-y: auto; padding: 6px; }
+  .section { padding: 10px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--faint); }
+  .section:first-child { padding-top: 4px; }
+  .item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 8px; border-radius: 8px; cursor: default; }
+  .item[aria-selected="true"] { background: var(--selected); }
+  .icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px;
+    background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1px var(--line); }
+  .item[data-primary] .icon { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .item[data-primary][data-stop] .icon { background: var(--danger); color: oklch(0.99 0 0); }
+  /* 선택한 줄: 왼쪽 노란 막대. 자막과 기록 패널의 「지금 이 줄」 표식과 같다 */
+  .item { position: relative; }
+  .item[aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 1px; background: var(--accent); }
+  .label { flex: 1; min-width: 0; }
+  .title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+  .keys { flex: none; display: flex; gap: 3px; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px;
+    background: var(--kbd-bg); box-shadow: var(--kbd-ring); color: var(--muted); font: 500 11px/1 var(--mono); }
+  .empty { padding: 28px 12px; text-align: center; color: var(--muted); }
+
+  footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 40px; padding: 0 8px 0 14px;
+    border-top: 1px solid var(--line); background: var(--surface); }
+  #note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+  #note.error { color: var(--danger); }
+  /* 시작하지 못한 이유. 무엇이 왜 안 됐고 무엇을 하면 되는지를 여러 줄로 보여 준다 */
+  .alert { margin: 8px 8px 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in oklch, var(--danger) 9%, var(--bg));
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger) 28%, transparent); color: var(--text); font-size: 12.5px; line-height: 1.55; white-space: pre-line; }
+  .alert[hidden] { display: none; }
+  .run { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px 0 10px; border: 0; border-radius: 6px;
+    background: none; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .run:hover { background: var(--selected); }
+  .run:focus-visible, .item:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+  .run:disabled { color: var(--faint); cursor: default; background: none; }
+</style></head><body>
+  <div class="search">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="text" role="combobox" aria-expanded="true" aria-autocomplete="list" placeholder="명령이나 지난 강의 검색" aria-label="명령이나 지난 강의 검색" aria-controls="list" autocomplete="off" spellcheck="false" autofocus>
+    <span id="status" class="status" data-state="idle">대기</span>
+  </div>
+  <div id="alert" class="alert" role="alert" hidden></div>
+  <div id="list" class="list" role="listbox" aria-label="명령"></div>
+  <footer>
+    <span id="note"></span>
+    <button id="run" class="run" type="button"><span id="runLabel">실행</span><kbd>↵</kbd></button>
+  </footer>
+  <script src="popup.js"></script>
+</body></html>

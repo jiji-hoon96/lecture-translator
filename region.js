@@ -1,0 +1,191 @@
+// 화면 범위 번역. 페이지를 어둡게 덮고 마우스로 사각형을 끌어 고르면, 서비스 워커가 보이는 화면을 찍고
+// 여기서 고른 범위만 잘라 번역 모델에 보낸다(모델이 이미지를 직접 읽는다). 결과는 고른 범위 옆 카드로 보여 준다
+(() => {
+  if (globalThis.__ltRegion) return;
+  globalThis.__ltRegion = true;
+
+  // Anthropic 이 권하는 긴 변 길이. 이보다 크면 모델 쪽에서 줄이므로 미리 줄여 보낸다
+  const MAX_EDGE = 1568;
+  const MIN_SIZE = 12;
+  let mask = null, card = null, translator = null, job = 0;
+
+  // 전체화면 요소가 <video> 자체면 자식을 그리지 않으므로 그때는 body 에 둔다(content.js 의 uiRoot 와 같은 규칙)
+  function root() {
+    const fs = document.fullscreenElement;
+    return !fs || fs instanceof HTMLMediaElement ? document.body : fs;
+  }
+  async function getTranslator() {
+    if (translator) return translator;
+    const st = await chrome.runtime.sendMessage({ type: 'GET_SETTINGS' });
+    if (!st?.llmModel) throw new Error('설정에서 번역 모델을 먼저 정하세요.');
+    translator = new globalThis.Translator({ provider: st.llmProvider, baseUrl: st.llmBaseUrl, apiKey: st.llmKey, model: st.llmModel, topic: st.topic, termStyle: st.termStyle, sourceLang: st.sourceLang, targetLang: st.targetLang });
+    return translator;
+  }
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area === 'local' && ['llmProvider', 'llmBaseUrl', 'llmKey', 'llmModel', 'topic', 'termStyle', 'sourceLang', 'targetLang'].some((k) => c[k])) translator = null;
+  });
+
+  // ── 범위 고르기
+  function startSelect() {
+    if (mask) return;
+    mask = document.createElement('div');
+    mask.id = 'lt-region-mask';
+    mask.innerHTML = '<div class="lt-region-hint">번역할 범위를 끌어서 고르세요 · Esc 취소</div><div class="lt-region-rect" hidden></div>';
+    const rectEl = mask.querySelector('.lt-region-rect');
+    let x0 = 0, y0 = 0, dragging = false;
+    const box = (e) => ({ left: Math.min(x0, e.clientX), top: Math.min(y0, e.clientY), width: Math.abs(e.clientX - x0), height: Math.abs(e.clientY - y0) });
+    mask.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      dragging = true;
+      x0 = e.clientX; y0 = e.clientY;
+      mask.setPointerCapture(e.pointerId);
+      mask.classList.add('lt-dragging');
+      Object.assign(rectEl.style, { left: x0 + 'px', top: y0 + 'px', width: '0px', height: '0px' });
+      rectEl.hidden = false;
+    });
+    mask.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const b = box(e);
+      Object.assign(rectEl.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+    });
+    mask.addEventListener('pointerup', (e) => {
+      if (!dragging) return;
+      dragging = false;
+      const b = box(e);
+      endSelect();
+      if (b.width < MIN_SIZE || b.height < MIN_SIZE) return;
+      translateRect(b);
+    });
+    // 창 캡처 단계에서 키를 받아 Esc 로 취소한다. 고르는 동안 다른 키는 페이지(플레이어 단축키)에 넘기지 않는다
+    addEventListener('keydown', onSelectKey, true);
+    root().appendChild(mask);
+  }
+  function onSelectKey(e) {
+    if (!mask) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    if (e.key === 'Escape') endSelect();
+  }
+  function endSelect() {
+    removeEventListener('keydown', onSelectKey, true);
+    mask?.remove();
+    mask = null;
+  }
+
+  // ── 찍고 자르기
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  async function capture(rect) {
+    // 확장이 띄운 것(카드, 자막 박스, 기록 패널, 버튼)이 사진에 찍히지 않게 잠깐 숨기고 두 프레임 기다린다.
+    // 자막 박스는 슬라이드 위에 있는 일이 많아서, 숨기지 않으면 한국어 자막이 「번역」에 섞여 돌아온다
+    const ours = [card, ...['lt-overlay', 'lt-panel', 'lt-panel-btn', 'lt-fallback-btn'].map((id) => document.getElementById(id))].filter(Boolean);
+    const was = ours.map((el) => el.style.visibility);
+    let r;
+    try {
+      ours.forEach((el) => { el.style.visibility = 'hidden'; });
+      await nextFrame();
+      r = await chrome.runtime.sendMessage({ type: 'CAPTURE_TAB' });
+    } finally {
+      // 찍기가 실패해도 되돌린다. 안 그러면 오류를 적은 카드가 숨은 채로 남는다
+      ours.forEach((el, i) => { el.style.visibility = was[i]; });
+    }
+    if (!r?.dataUrl) throw new Error(r?.error || '화면을 찍지 못했습니다.');
+    const img = new Image();
+    img.src = r.dataUrl;
+    await img.decode();
+    // 찍힌 그림은 기기 픽셀 크기다. 창 크기와의 비율로 CSS 좌표를 바꾼다
+    const scale = img.naturalWidth / innerWidth;
+    const sx = Math.round(rect.left * scale), sy = Math.round(rect.top * scale);
+    const sw = Math.round(rect.width * scale), sh = Math.round(rect.height * scale);
+    const k = Math.min(1, MAX_EDGE / Math.max(sw, sh));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(sw * k));
+    canvas.height = Math.max(1, Math.round(sh * k));
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    // 글자 사진은 PNG 가 선명하다. 너무 크면(이미지 한 장 5MB 한도) JPEG 로 바꾼다
+    let url = canvas.toDataURL('image/png');
+    if (url.length > 4_000_000) url = canvas.toDataURL('image/jpeg', 0.9);
+    return url;
+  }
+
+  async function translateRect(rect) {
+    const my = ++job;
+    showCard(rect, { state: 'busy', text: '화면을 읽고 번역하는 중…' });
+    try {
+      const url = await capture(rect);
+      if (my !== job) return;
+      const tr = await getTranslator();
+      const text = await tr.translateImage(url);
+      if (my !== job) return;
+      showCard(rect, text ? { state: 'done', text } : { state: 'error', text: '고른 범위에서 글자를 찾지 못했습니다. 조금 더 넓게 골라 보세요.' });
+    } catch (e) {
+      if (my !== job) return;
+      showCard(rect, { state: 'error', text: readable(String(e.message || e)) });
+    }
+  }
+  function readable(m) {
+    if (/LLM 400/.test(m) && /image|vision|multimodal|content/i.test(m)) return `지금 번역 모델은 이미지를 받지 않습니다. 설정에서 이미지를 읽는 모델로 바꾸세요. (${m.slice(0, 120)})`;
+    if (/LLM 401|LLM 403/.test(m)) return '번역 API 키가 맞지 않거나 권한이 없습니다. 설정의 「연결 시험」을 눌러 보세요.';
+    if (/LLM 429/.test(m)) return '번역 요청 한도나 예산을 넘었습니다. 잠시 뒤 다시 해 보세요.';
+    if (/Extension context invalidated/.test(m)) return '확장을 다시 불러와서 이 탭과 연결이 끊겼습니다. 탭을 새로 고친 뒤 다시 해 보세요.';
+    return m;
+  }
+
+  // ── 결과 카드
+  function showCard(rect, { state, text }) {
+    if (!card) {
+      card = document.createElement('div');
+      card.id = 'lt-region-card';
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-label', '화면 번역');
+      card.innerHTML = '<div class="lt-region-head"><span class="lt-region-title">화면 번역</span><button type="button" class="lt-region-copy">복사</button><button type="button" class="lt-region-close" aria-label="닫기">×</button></div><div class="lt-region-body" aria-live="polite"></div>';
+      card.querySelector('.lt-region-close').onclick = closeCard;
+      card.querySelector('.lt-region-copy').onclick = async (e) => {
+        const btn = e.currentTarget;
+        try { await navigator.clipboard.writeText(card.querySelector('.lt-region-body').textContent); btn.textContent = '복사함'; }
+        catch { btn.textContent = '복사 실패'; }
+        setTimeout(() => { btn.textContent = '복사'; }, 1500);
+      };
+      // 키 가드(lib/keyguard.js)가 있으면 __ltRegionKeys 로, 없으면 이 리스너로 받는다. 둘 중 한쪽만 돈다
+      card.addEventListener('keydown', onCardKey);
+      // 카드 안에서 생긴 클릭과 휠이 페이지(플레이어)로 가지 않게 한다
+      for (const t of ['click', 'mousedown', 'pointerdown', 'dblclick', 'wheel']) card.addEventListener(t, (e) => e.stopPropagation());
+    }
+    card.dataset.state = state;
+    card.querySelector('.lt-region-body').textContent = text;
+    card.querySelector('.lt-region-copy').hidden = state !== 'done';
+    if (card.parentNode !== root()) root().appendChild(card);
+    place(rect);
+    if (state !== 'busy') card.querySelector(state === 'done' ? '.lt-region-copy' : '.lt-region-close').focus({ preventScroll: true });
+  }
+  // 고른 범위의 오른쪽, 왼쪽, 아래, 위 순서로 자리가 있는 곳에 둔다. 어디에도 없으면 화면 안으로 당긴다
+  function place(rect) {
+    const gap = 10, pad = 8;
+    const w = Math.min(420, innerWidth - pad * 2);
+    card.style.width = w + 'px';
+    const h = Math.min(card.offsetHeight, innerHeight - pad * 2);
+    let left, top;
+    if (rect.left + rect.width + gap + w <= innerWidth - pad) { left = rect.left + rect.width + gap; top = rect.top; }
+    else if (rect.left - gap - w >= pad) { left = rect.left - gap - w; top = rect.top; }
+    else if (rect.top + rect.height + gap + h <= innerHeight - pad) { left = rect.left; top = rect.top + rect.height + gap; }
+    else { left = rect.left; top = rect.top - gap - h; }
+    card.style.left = Math.max(pad, Math.min(left, innerWidth - w - pad)) + 'px';
+    card.style.top = Math.max(pad, Math.min(top, innerHeight - h - pad)) + 'px';
+  }
+  function onCardKey(e) {
+    if (e.type === 'keydown' && e.key === 'Escape' && card?.contains(e.target)) closeCard();
+  }
+  globalThis.__ltRegionKeys = onCardKey;
+  function closeCard() {
+    job++;
+    card?.remove();
+    card = null;
+  }
+  document.addEventListener('fullscreenchange', () => { endSelect(); if (card) root().appendChild(card); });
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.type === 'REGION_START') startSelect();
+  });
+})();

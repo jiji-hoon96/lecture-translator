@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#30343f"/>
+      <stop offset="1" stop-color="#17191f"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="30" fill="url(#bg)"/>
+  <rect x="2.5" y="2.5" width="123" height="123" rx="29.5" fill="none" stroke="#fff" stroke-opacity=".16"/>
+  <!-- 원문 말풍선(뒤, 흐리게) -->
+  <path d="M24 26h50a10 10 0 0 1 10 10v24a10 10 0 0 1-10 10H44l-14 12V70h-6a10 10 0 0 1-10-10V36a10 10 0 0 1 10-10z" fill="#fff" fill-opacity=".32"/>
+  <!-- 번역 말풍선(앞, 흰색) + 자막 두 줄 -->
+  <path d="M48 52h56a10 10 0 0 1 10 10v26a10 10 0 0 1-10 10h-6v12L84 98H48a10 10 0 0 1-10-10V62a10 10 0 0 1 10-10z" fill="#fff"/>
+  <rect x="52" y="66" width="40" height="8" rx="4" fill="#edb417"/>
+  <rect x="52" y="80" width="52" height="8" rx="4" fill="#17191f" fill-opacity=".8"/>
+  <!-- 번역 배지: 노란 원 + 회전 화살표. 뒤 말풍선과 겹치는 곳은 배경색 테두리로 떼어 놓는다 -->
+  <circle cx="100" cy="30" r="20" fill="#fad03e" stroke="#272a33" stroke-width="5"/>
+  <path d="M90.13 26.41A10.5 10.5 0 0 1 108.04 23.25" stroke="#1c1e24" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+  <path d="M112.38 28.42L111.39 18.49L102.77 25.72Z" fill="#1c1e24" stroke="#1c1e24" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M109.87 33.59A10.5 10.5 0 0 1 91.96 36.75" stroke="#1c1e24" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+  <path d="M87.62 31.58L88.61 41.51L97.23 34.28Z" fill="#1c1e24" stroke="#1c1e24" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>

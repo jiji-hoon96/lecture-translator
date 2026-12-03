@@ -1,0 +1,299 @@
+/* 자막 박스. 영상 위에서 읽혀야 하므로 판 하나로 덮지 않고 줄마다 글자 뒤에만 배경을 깐다(가리는 면적 최소화).
+   박스 자체는 클릭을 통과시키고, 자막 줄과 도구 막대만 마우스를 받는다.
+   all: initial 로 페이지 CSS 의 상속(정렬, 자간, 대문자 변환 등)을 끊는다. 웹폰트는 페이지 CSP 에 막힐 수 있어 시스템 글꼴만 쓴다 */
+#lt-overlay { all: initial; }
+#lt-overlay *, #lt-overlay *::before, #lt-overlay *::after { box-sizing: border-box; }
+/* all: initial 은 루트 한 겹에만 걸린다. 페이지의 div { margin; padding; border } 같은 규칙이 안쪽 요소에 들어오지 않게
+   흔히 걸리는 속성을 지운다. id 하나짜리 선택자라 페이지의 태그 선택자보다 세고, 아래 클래스 규칙보다는 약하다. svg 는 크기 속성을 지키려고 뺀다 */
+#lt-overlay :not(svg, svg *), #lt-panel :not(svg, svg *) {
+  margin: 0; padding: 0; border: 0; background: none; box-shadow: none; float: none; outline: 0;
+  text-transform: none; letter-spacing: normal; text-indent: 0; text-decoration: none; font-style: normal; }
+#lt-overlay {
+  --lt-font: 22px; --lt-width: 960px; --lt-lines: 3;
+  --lt-chip: oklch(0.14 0.006 265 / 0.88);
+  --lt-chip-prev: oklch(0.16 0.006 265 / 0.5);
+  --lt-text: oklch(0.99 0 0);
+  --lt-text-prev: oklch(0.99 0 0 / 0.6);
+  --lt-text-en: oklch(0.99 0 0 / 0.7);
+  --lt-bar: oklch(0.2 0.008 265 / 0.94);
+  --lt-bar-ring: 0 0 0 1px oklch(1 0 0 / 0.1), 0 8px 24px oklch(0 0 0 / 0.35);
+  --lt-hover: oklch(1 0 0 / 0.1);
+  --lt-muted: oklch(0.99 0 0 / 0.62);
+  /* 대표색은 자막의 전통색인 노랑. 현재 자막 표시, 진행, 켜진 버튼에만 쓴다 */
+  --lt-accent: oklch(0.87 0.16 92);
+  --lt-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --lt-live: oklch(0.78 0.14 150);
+  --lt-danger: oklch(0.76 0.14 25);
+  position: fixed; left: calc((100vw - var(--lt-avoid, 0px)) / 2); bottom: 9vh; transform: translateX(-50%);
+  width: min(calc(92vw - var(--lt-avoid, 0px)), var(--lt-width)); z-index: 2147483647;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none; text-align: center; direction: ltr;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; color: var(--lt-text);
+}
+
+/* 지난 문장이 위로 올라가는 자막 창. 현재 줄은 크고 진하게, 지난 줄은 작고 흐리게 */
+/* 보일 줄 수는 JS(trimLines)가 줄 개수로 정한다. 높이로 자르면 두 줄로 넘어간 긴 문장의 윗부분이 잘린다 */
+#lt-overlay .lt-view { width: 100%; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+#lt-overlay .lt-line { padding-top: 4px; display: block; }
+#lt-overlay .lt-chip { display: inline-block; max-width: 100%; padding: 3px 12px 4px; border-radius: 8px;
+  background: var(--lt-chip); pointer-events: auto; cursor: grab; user-select: none; }
+#lt-overlay .lt-ko { display: block; font-size: var(--lt-font); line-height: 1.45; font-weight: 600;
+  letter-spacing: -0.01em; text-wrap: balance; overflow-wrap: anywhere; }
+/* 한국어는 낱말 중간에서 끊지 않는다. 띄어쓰기가 없는 일본어·중국어에 걸면 줄바꿈이 안 되므로 한국어에만 */
+#lt-overlay .lt-ko:lang(ko), #lt-panel .lt-ko:lang(ko) { word-break: keep-all; }
+#lt-overlay .lt-en { display: none; font-size: calc(var(--lt-font) * .68); line-height: 1.4; font-weight: 400;
+  color: var(--lt-text-en); text-wrap: balance; }
+#lt-overlay.lt-show-en .lt-en { display: block; }
+/* 지난 줄: 현재 줄의 2/3 크기, 옅은 글자와 배경. 현재 줄과는 간격을 더 둬서 한 덩어리로 읽히지 않게 한다 */
+#lt-overlay .lt-line:not(:last-child) .lt-chip { background: var(--lt-chip-prev); padding: 2px 10px 3px; border-radius: 6px; }
+#lt-overlay .lt-line:not(:last-child) .lt-ko { font-size: calc(var(--lt-font) * .66); line-height: 1.4; color: var(--lt-text-prev); font-weight: 400; }
+#lt-overlay .lt-line:not(:last-child) .lt-en { font-size: calc(var(--lt-font) * .52); color: oklch(0.99 0 0 / 0.5); }
+/* 두 줄 이상 지난 줄은 더 작고 옅게. 바로 앞 줄만 읽을 거리로 남긴다 */
+#lt-overlay .lt-line:nth-last-child(n+3) .lt-ko { font-size: calc(var(--lt-font) * .54); color: oklch(0.99 0 0 / 0.45); }
+#lt-overlay .lt-line:nth-last-child(n+3) .lt-en { font-size: calc(var(--lt-font) * .46); color: oklch(0.99 0 0 / 0.38); }
+#lt-overlay .lt-line:nth-last-child(n+3) .lt-chip { background: oklch(0.16 0.006 265 / 0.36); padding: 1px 8px 2px; }
+#lt-overlay .lt-line:last-child { padding-top: 10px; }
+#lt-overlay .lt-line:last-child .lt-ko { font-size: calc(var(--lt-font) * 1.15); }
+/* 현재 자막: 상자 안 왼쪽의 노란 막대가 이 제품의 표식이다. 기록 패널과 팝업의 「지금 이 줄」 표시와 같다 */
+#lt-overlay .lt-line:last-child .lt-chip { position: relative; padding: 5px 18px 6px 24px; border-radius: 10px;
+  box-shadow: 0 0 0 1px oklch(1 0 0 / 0.08); }
+#lt-overlay .lt-line:last-child .lt-chip::before { content: ""; position: absolute; left: 10px; top: 9px; bottom: 9px; width: 3px;
+  border-radius: 2px; background: var(--lt-accent); }
+
+/* 아래 한 줄: 듣는 중 표시 또는 아직 번역 전인 영어. 높이를 고정해 박스가 출렁이지 않게 한다 */
+#lt-overlay .lt-live { height: 24px; display: flex; align-items: center; justify-content: center; max-width: 100%; }
+#lt-overlay .lt-live span { pointer-events: auto; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  padding: 2px 10px; border-radius: 999px; background: var(--lt-chip-prev); color: var(--lt-muted); font-size: 13px; line-height: 20px; }
+#lt-overlay .lt-live .lt-listening { display: inline-flex; align-items: center; gap: 6px; }
+#lt-overlay .lt-listening::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--lt-live); }
+
+/* 상태 알림(미리 번역 진행, 오류). 자막 위에 작은 알약으로 */
+#lt-overlay .lt-status { pointer-events: auto; max-width: min(100%, 680px); padding: 5px 14px; border-radius: 14px; text-wrap: pretty;
+  background: var(--lt-bar); box-shadow: var(--lt-bar-ring); color: var(--lt-muted);
+  font-size: 12.5px; line-height: 18px; font-variant-numeric: tabular-nums; }
+#lt-overlay .lt-status:empty { display: none; }
+#lt-overlay .lt-status.lt-error { color: var(--lt-danger); }
+#lt-overlay .lt-status.lt-done { color: var(--lt-live); }
+/* 저절로 이어지는 대기 상태. 오류처럼 빨갛게 보이지 않게 기본 글자색을 쓴다 */
+#lt-overlay .lt-status.lt-wait { color: var(--lt-text); }
+#lt-overlay .lt-status.lt-progress { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 10px; color: var(--lt-text); }
+#lt-overlay .lt-ptext { font-variant-numeric: tabular-nums; }
+#lt-overlay .lt-spin { flex: none; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid oklch(1 0 0 / 0.2); border-top-color: var(--lt-accent); }
+
+/* 도구 막대: 마우스를 올리거나 키보드로 들어오면 자막 위에 나타난다. 사라질 때는 잠깐 기다려 막대로 옮겨 갈 시간을 준다 */
+#lt-overlay .lt-bar { position: relative; display: flex; align-items: center; gap: 2px; padding: 4px;
+  border-radius: 12px; background: var(--lt-bar); box-shadow: var(--lt-bar-ring);
+  font-size: 13px; line-height: 1; color: var(--lt-text);
+  opacity: 0; transform: translateY(4px); visibility: hidden; pointer-events: auto;
+  transition: opacity 150ms ease-out 400ms, transform 150ms ease-out 400ms, visibility 0s linear 550ms; }
+/* 막대와 자막 사이 빈틈에서도 마우스가 머물러 있게 투명한 다리를 둔다 */
+#lt-overlay .lt-bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; }
+#lt-overlay:hover .lt-bar, #lt-overlay:focus-within .lt-bar, #lt-overlay.lt-menu-open .lt-bar {
+  opacity: 1; transform: none; visibility: visible; transition-delay: 0ms; }
+#lt-overlay .lt-bar button, #lt-overlay .lt-grip { all: unset; box-sizing: border-box; position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; min-width: 32px; padding: 0 8px;
+  border-radius: 8px; color: var(--lt-text); font: 500 13px/1 system-ui, sans-serif; cursor: pointer;
+  transition: background-color 150ms ease-out, transform 100ms ease-out; }
+#lt-overlay .lt-bar button:hover { background: var(--lt-hover); }
+#lt-overlay .lt-bar button:active { transform: scale(0.96); }
+#lt-overlay .lt-bar button:focus-visible { outline: 2px solid oklch(1 0 0 / 0.85); outline-offset: -2px; }
+#lt-overlay .lt-bar button:disabled { color: oklch(1 0 0 / 0.35); cursor: default; background: none; }
+#lt-overlay .lt-bar button[aria-pressed="true"] { background: oklch(0.87 0.16 92 / 0.16); color: var(--lt-accent); }
+#lt-overlay .lt-grip { cursor: grab; color: var(--lt-muted); min-width: 24px; padding: 0 4px; }
+#lt-overlay .lt-sep { width: 1px; height: 18px; margin: 0 4px; background: oklch(1 0 0 / 0.12); }
+#lt-overlay .lt-bar kbd { all: unset; font: 500 11px/1 system-ui, sans-serif; color: var(--lt-muted);
+  padding: 3px 5px; border-radius: 4px; background: oklch(1 0 0 / 0.08); }
+#lt-overlay .lt-fontsize { min-width: 40px; text-align: center; color: var(--lt-muted); font: 500 11.5px/1 var(--lt-mono);
+  font-variant-numeric: tabular-nums; }
+#lt-overlay .lt-menu { position: absolute; right: 0; bottom: calc(100% + 8px); width: 220px; padding: 6px;
+  border-radius: 12px; background: var(--lt-bar); box-shadow: var(--lt-bar-ring); text-align: left; }
+#lt-overlay .lt-menu[hidden] { display: none; }
+#lt-overlay .lt-step { display: flex; align-items: center; gap: 4px; padding: 2px 2px 2px 8px; font: 13px/1 system-ui, sans-serif; }
+#lt-overlay .lt-step span { flex: 1; color: var(--lt-muted); }
+#lt-overlay .lt-step output { min-width: 56px; text-align: center; font: 500 12px/1 var(--lt-mono); color: var(--lt-text); }
+#lt-overlay .lt-menu .lt-reset { width: 100%; justify-content: flex-start; color: var(--lt-muted); margin-top: 2px; }
+#lt-overlay .lt-chip:active, #lt-overlay .lt-grip:active { cursor: grabbing; }
+/* 키보드로 자막 박스에 들어오면(Tab) 도구 막대가 나타나고, 다음 Tab 부터 막대의 버튼으로 간다 */
+/* 화면 낭독기용. 지금 자막 한 줄을 읽어 주고 화면에는 보이지 않는다 */
+#lt-overlay .lt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#lt-overlay:focus-visible { outline: 2px solid oklch(0.87 0.16 92 / 0.8); outline-offset: 4px; border-radius: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  #lt-overlay .lt-listening::before { animation: lt-pulse 1.6s ease-in-out infinite; }
+  #lt-overlay .lt-spin { animation: lt-spin 0.8s linear infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lt-overlay .lt-spin { animation: lt-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes lt-spin { to { transform: rotate(360deg); } }
+@keyframes lt-pulse { 50% { opacity: .35; } }
+
+#lt-fallback-btn {
+  position: fixed; right: 20px; top: 20px; z-index: 2147483647;
+  padding: 10px 16px; border: 0; border-radius: 8px; cursor: pointer;
+  background: #2f6df6; color: #fff; font: 600 14px system-ui, sans-serif;
+  box-shadow: 0 4px 14px rgba(0,0,0,.3);
+}
+
+/* 기록 패널: 오른쪽에 붙는 문장 목록. 재생 위치의 줄을 강조하고, 줄을 누르면 그 시점으로 이동.
+   위에 검색, 아래에 동작 막대를 둔 명령 팔레트 형태. 영상 위에 뜨므로 항상 어두운 테마를 쓴다.
+   all: initial 로 페이지 CSS 의 상속(정렬, 자간, 대문자 변환 등)을 끊고 필요한 것만 다시 정한다 */
+#lt-panel, #lt-panel-btn { all: initial; }
+#lt-panel *, #lt-panel *::before, #lt-panel *::after { box-sizing: border-box; }
+#lt-panel, #lt-panel-btn {
+  --p-bg: oklch(0.2 0.008 265 / 0.97);
+  --p-raised: oklch(0.24 0.009 265);
+  --p-hover: oklch(1 0 0 / 0.05);
+  --p-selected: oklch(1 0 0 / 0.09);
+  --p-line: oklch(0.3 0.01 265);
+  --p-text: oklch(0.96 0.004 265);
+  --p-muted: oklch(0.72 0.01 265);
+  --p-faint: oklch(0.64 0.01 265); /* 패널 배경 위 4.5:1 이상 */
+  --p-accent: oklch(0.87 0.16 92);
+  --p-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --p-danger: oklch(0.76 0.14 25);
+  --p-warn-bg: oklch(0.8 0.12 80 / 0.1);
+  --p-warn: oklch(0.86 0.1 80);
+  --p-ring: 0 0 0 1px oklch(1 0 0 / 0.1), 0 16px 40px oklch(0 0 0 / 0.45);
+}
+#lt-panel {
+  position: fixed; top: 12px; right: 12px; width: min(380px, calc(100vw - 24px)); height: min(72vh, 680px);
+  min-width: 280px; min-height: 220px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px);
+  resize: both; overflow: hidden; z-index: 2147483646; display: none; flex-direction: column;
+  border-radius: 14px; background: var(--p-bg); box-shadow: var(--p-ring); backdrop-filter: blur(12px);
+  color: var(--p-text); font: 14px/1.5 "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; text-align: left; direction: ltr; letter-spacing: normal; text-transform: none; white-space: normal;
+}
+#lt-panel.lt-open { display: flex; }
+#lt-panel [hidden] { display: none !important; }
+#lt-panel button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; min-width: 32px; padding: 0 8px; border-radius: 8px; color: var(--p-muted); cursor: pointer;
+  font: 500 12.5px/1 system-ui, sans-serif; transition: background-color 150ms ease-out, color 150ms ease-out, transform 100ms ease-out; }
+#lt-panel button:hover { background: var(--p-hover); color: var(--p-text); }
+#lt-panel button:active { transform: scale(0.96); }
+#lt-panel button:disabled { color: var(--p-faint); opacity: .6; cursor: default; background: none; }
+#lt-panel button:focus-visible, #lt-panel .lt-row:focus-visible, #lt-panel-btn:focus-visible { outline: 2px solid oklch(1 0 0 / 0.8); outline-offset: -2px; }
+#lt-panel button[aria-pressed="true"] { color: var(--p-text); background: oklch(1 0 0 / 0.12); }
+#lt-panel button[aria-pressed="true"] svg path { fill: currentColor; }
+
+#lt-panel .lt-panel-head { display: flex; align-items: center; gap: 4px; flex: none; height: 48px; padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--p-line); cursor: move; user-select: none; touch-action: none; }
+#lt-panel .lt-search-icon { display: inline-flex; color: var(--p-faint); margin-right: 6px; }
+#lt-panel .lt-search { all: unset; flex: 1; min-width: 0; height: 32px; color: var(--p-text); cursor: text;
+  font: 14px/32px "Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif; }
+#lt-panel .lt-search::placeholder { color: var(--p-faint); }
+
+#lt-panel .lt-panel-note { display: none; flex: none; padding: 10px 14px; font-size: 12.5px; line-height: 1.5;
+  color: var(--p-warn); background: var(--p-warn-bg); border-bottom: 1px solid var(--p-line); }
+#lt-panel.lt-no-video .lt-panel-note { display: block; }
+#lt-panel .lt-panel-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 6px;
+  overscroll-behavior: contain; outline: none; }
+#lt-panel .lt-panel-list::-webkit-scrollbar { width: 8px; }
+#lt-panel .lt-panel-list::-webkit-scrollbar-thumb { background: oklch(1 0 0 / 0.14); border-radius: 4px; }
+#lt-panel .lt-panel-empty { padding: 20px 16px; font-size: 13px; line-height: 1.6; color: var(--p-muted); }
+#lt-panel .lt-panel-empty strong { display: block; margin-bottom: 4px; color: var(--p-text); font-weight: 600; }
+#lt-panel.lt-has-rows .lt-panel-empty, #lt-panel.lt-summary-open .lt-panel-empty { display: none; }
+#lt-panel .lt-panel-nomatch { padding: 0 16px; font-size: 13px; color: var(--p-muted); }
+#lt-panel .lt-panel-nomatch:not(:empty) { padding: 20px 16px; }
+
+/* 문장 줄. 현재 줄은 배경으로, 북마크는 시각 옆의 노란 점으로 구분한다. 줄 동작은 마우스를 올리거나 포커스가 오면 보인다 */
+#lt-panel .lt-row { position: relative; display: flex; gap: 10px; padding: 8px 8px 8px 10px; border-radius: 8px; cursor: pointer; }
+#lt-panel .lt-row.lt-noseek { cursor: default; }
+#lt-panel .lt-row:hover { background: var(--p-hover); }
+/* 현재 줄: 왼쪽 노란 막대와 노란 타임코드. 자막의 아래쪽 노란 선과 같은 표식이다 */
+#lt-panel .lt-row.lt-current { background: var(--p-selected); }
+#lt-panel .lt-row.lt-current::after { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--p-accent); }
+#lt-panel .lt-row.lt-current .lt-time { color: var(--p-accent); }
+#lt-panel .lt-time { flex: none; width: 44px; padding-top: 3px; font: 500 11.5px/1.4 var(--p-mono); color: var(--p-faint); }
+/* 북마크: 시각 아래 흰 표식. 노랑은 「현재」에만 쓰므로 북마크는 색 대신 모양으로 구분한다 */
+#lt-panel .lt-row.lt-bm .lt-time::after { content: ""; display: block; width: 8px; height: 10px; margin-top: 6px; background: var(--p-muted);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 70%, 0 100%); }
+#lt-panel .lt-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#lt-panel .lt-ko { font-size: 14px; line-height: 1.5; }
+#lt-panel .lt-row.lt-wait .lt-ko { color: var(--p-faint); }
+#lt-panel .lt-row.lt-failed .lt-ko { color: var(--p-danger); }
+#lt-panel .lt-en { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--p-muted); }
+#lt-panel .lt-explain { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--p-raised);
+  box-shadow: 0 0 0 1px var(--p-line); font-size: 13px; line-height: 1.6; color: var(--p-text); white-space: pre-wrap; cursor: text; user-select: text; }
+#lt-panel .lt-explain.lt-loading, #lt-panel .lt-summary-body.lt-loading { color: var(--p-muted); }
+#lt-panel .lt-row-actions { position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; padding: 2px; border-radius: 9px;
+  background: var(--p-raised); box-shadow: 0 0 0 1px var(--p-line); opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
+#lt-panel .lt-row:hover .lt-row-actions, #lt-panel .lt-row:focus-within .lt-row-actions { opacity: 1; pointer-events: auto; }
+#lt-panel .lt-row-actions button { height: 28px; min-width: 28px; padding: 0 6px; }
+
+/* 요약 노트 보기: 목록 자리를 덮는다 */
+#lt-panel.lt-summary-open .lt-panel-list, #lt-panel.lt-summary-open .lt-panel-nomatch, #lt-panel.lt-summary-open .lt-panel-foot { display: none; }
+#lt-panel .lt-summary { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#lt-panel .lt-summary-head { display: flex; align-items: center; gap: 4px; flex: none; padding: 6px; border-bottom: 1px solid var(--p-line); }
+#lt-panel .lt-summary-title { flex: 1; text-align: center; font-weight: 600; font-size: 13px; }
+#lt-panel .lt-summary-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 20px; font-size: 13.5px; line-height: 1.65; user-select: text; }
+#lt-panel .lt-sum-h { margin: 14px 0 4px; font-weight: 600; color: var(--p-text); font-size: 13px; }
+#lt-panel .lt-sum-h:first-child { margin-top: 0; }
+#lt-panel .lt-sum-li { position: relative; padding-left: 14px; margin: 3px 0; }
+#lt-panel .lt-sum-li::before { content: ""; position: absolute; left: 2px; top: .7em; width: 4px; height: 4px; border-radius: 50%; background: var(--p-faint); }
+#lt-panel .lt-sum-p { margin: 4px 0; color: var(--p-text); }
+
+#lt-panel .lt-panel-foot { display: flex; align-items: center; gap: 4px; flex: none; height: 44px; padding: 0 6px 0 14px;
+  border-top: 1px solid var(--p-line); background: oklch(0.17 0.007 265 / 0.6); }
+#lt-panel .lt-count { flex: 1; min-width: 0; font: 500 11.5px/1 var(--p-mono); color: var(--p-faint); }
+#lt-panel .lt-summarize { color: var(--p-text); }
+
+#lt-panel-btn {
+  position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 2147483646;
+  box-sizing: border-box; min-width: 40px; padding: 14px 11px; border-radius: 10px 0 0 10px; cursor: pointer;
+  writing-mode: vertical-rl; background: var(--p-bg); color: var(--p-text); box-shadow: var(--p-ring);
+  font: 600 13px/1.2 "Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif; letter-spacing: 2px;
+}
+#lt-panel-btn:hover { color: var(--p-accent); }
+#lt-panel-btn.lt-open { display: none; }
+
+/* 화면 범위 번역. 고르는 동안 페이지를 덮는 막과, 결과를 보여 주는 카드.
+   막은 고른 사각형 바깥만 어둡게 한다(사각형의 큰 그림자로 바깥을 칠한다) */
+#lt-region-mask, #lt-region-card { all: initial; }
+#lt-region-mask *, #lt-region-card * { box-sizing: border-box; }
+#lt-region-mask :not(svg, svg *), #lt-region-card :not(svg, svg *) {
+  margin: 0; padding: 0; border: 0; background: none; box-shadow: none; float: none; outline: 0;
+  text-transform: none; letter-spacing: normal; text-indent: 0; text-decoration: none; font-style: normal; }
+#lt-region-mask {
+  position: fixed; inset: 0; z-index: 2147483647; cursor: crosshair; user-select: none; touch-action: none;
+  background: oklch(0 0 0 / 0.35);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+}
+#lt-region-mask.lt-dragging { background: transparent; }
+#lt-region-mask .lt-region-hint {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+  padding: 6px 12px; border-radius: 8px; background: oklch(0.2 0.008 265 / 0.94); color: oklch(0.99 0 0);
+  font-size: 14px; line-height: 1.4; pointer-events: none; white-space: nowrap;
+}
+#lt-region-mask .lt-region-rect {
+  position: absolute; border: 1.5px solid oklch(0.87 0.16 92);
+  box-shadow: 0 0 0 100vmax oklch(0 0 0 / 0.35); pointer-events: none;
+}
+#lt-region-mask .lt-region-rect[hidden] { display: none; }
+
+#lt-region-card {
+  position: fixed; z-index: 2147483647; display: flex; flex-direction: column;
+  max-height: calc(100vh - 16px); border-radius: 10px; overflow: hidden;
+  background: oklch(0.2 0.008 265 / 0.97); color: oklch(0.99 0 0);
+  box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 8px 24px oklch(0 0 0 / 0.35);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  font-size: 15px; line-height: 1.6; text-align: left; direction: ltr;
+}
+#lt-region-card .lt-region-head {
+  display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid oklch(1 0 0 / 0.08);
+}
+#lt-region-card .lt-region-title { flex: 1; font-size: 13px; color: oklch(0.99 0 0 / 0.62); }
+#lt-region-card button {
+  min-height: 28px; padding: 0 10px; border-radius: 6px; color: oklch(0.99 0 0); font: inherit; font-size: 13px; cursor: pointer;
+}
+#lt-region-card button:hover { background: oklch(1 0 0 / 0.1); }
+#lt-region-card button:focus-visible { box-shadow: 0 0 0 2px oklch(0.87 0.16 92); }
+#lt-region-card button[hidden] { display: none; }
+#lt-region-card .lt-region-close { width: 28px; padding: 0; font-size: 18px; line-height: 1; }
+#lt-region-card .lt-region-body {
+  padding: 10px 12px 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text;
+}
+#lt-region-card[data-state="busy"] .lt-region-body { color: oklch(0.99 0 0 / 0.62); }
+#lt-region-card[data-state="error"] .lt-region-body { color: oklch(0.76 0.14 25); }
