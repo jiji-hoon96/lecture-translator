@@ -93,7 +93,7 @@ await t('확장 화면이 받는 설정에는 키가 있다', async () => {
 
 // ── 2. 번역 요청 대리
 const body = (o = {}) => JSON.stringify({ model: 'm1', max_tokens: 400, messages: [], ...o });
-const tab = { tab: { id: 1, active: true, windowId: 9 } };
+const tab = { id: 'ext', url: 'https://lecture.example.com/c/1', tab: { id: 1, active: true, windowId: 9 } };
 await t('정확한 주소, 설정 모델이면 보내고 키를 붙인다', async () => {
   calls.length = 0;
   const r = await bg.send({ type: 'LLM_FETCH', url: 'https://gw.example.com/v1/chat/completions', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer page' }, body: body() } }, tab);

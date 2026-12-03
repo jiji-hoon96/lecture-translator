@@ -121,6 +121,14 @@ node tests/security.test.mjs .
 node tests/dom-guard.test.mjs .
 ```
 
+실제 확장으로 하는 시험은 스토어 zip 을 Chrome for Testing 에 불러와 가짜 강의 사이트와 가짜 번역 서버로 돌립니다(API 비용 없음). 설정 저장, 연결 시험, 자막 시작, 차시 이동, 다른 사이트 이동, 요약 버튼, 화면 일부 번역을 실제 마우스 입력으로 확인합니다.
+
+```bash
+npm install --no-save playwright-core && npx playwright install chromium
+./scripts/build-store-zip.sh && mkdir -p /tmp/lt-ext && unzip -o dist/lecture-translator-store-*.zip -d /tmp/lt-ext
+node tests/e2e.test.mjs /tmp/lt-ext "<Chrome for Testing 실행 파일 경로>"
+```
+
 ## 라이선스
 
 MIT. [LICENSE](LICENSE) 를 보세요.

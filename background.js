@@ -296,9 +296,15 @@ async function keepAlive(promise) {
   try { return await promise; } finally { clearInterval(t); }
 }
 
+// 확장 자기 페이지(팝업, 설정, offscreen)에서 온 메시지인가. 탭으로 연 설정 화면도 sender.tab 이 있어서 탭 유무로는 가를 수 없다.
+// 콘텐츠 스크립트의 sender.url 은 그 웹 페이지 주소라 여기 걸리지 않는다
+function fromExtensionPage(sender) {
+  return sender.id === chrome.runtime.id && typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.type === 'START' && !sender.tab) { serial(() => start(msg.tabId)).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e.message || e) })); return true; }
-  if (msg.type === 'STOP' && !sender.tab) { startGen++; serial(stop).then(sendResponse, () => sendResponse({ ok: true })); return true; }
+  if (msg.type === 'START' && fromExtensionPage(sender)) { serial(() => start(msg.tabId)).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e.message || e) })); return true; }
+  if (msg.type === 'STOP' && fromExtensionPage(sender)) { startGen++; serial(stop).then(sendResponse, () => sendResponse({ ok: true })); return true; }
   // 콘텐츠 스크립트가 더 나은 자막 출처를 찾았을 때(음성 인식 중 YouTube CC 켜기) 같은 탭에서 다시 시작
   if (msg.type === 'RESTART' && sender.tab) {
     serial(async () => { await restored; if (active?.tabId !== sender.tab.id) return; await stop(); await start(sender.tab.id); });
@@ -350,7 +356,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }, (e) => sendResponse({ error: String(e.message || e) }));
     return true;
   }
-  if (msg.type === 'REGION_START' && !sender.tab && msg.tabId) { startRegion(msg.tabId).then(sendResponse); return true; }
+  if (msg.type === 'REGION_START' && fromExtensionPage(sender) && msg.tabId) { startRegion(msg.tabId).then(sendResponse); return true; }
   // 화면 범위 번역용 사진. 보내온 탭이 그 창에서 지금 보이는 탭일 때만 찍는다(다른 탭 화면을 넘겨주지 않게)
   if (msg.type === 'CAPTURE_TAB' && sender.tab) {
     if (!sender.tab.active) { sendResponse({ error: '이 탭이 화면에 보일 때만 찍을 수 있습니다.' }); return; }
