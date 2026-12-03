@@ -110,3 +110,5 @@ pip install -r requirements.txt
 ## 라이선스
 
 MIT. [LICENSE](LICENSE) 를 보세요.
+
+코드는 MIT 로 자유롭게 쓸 수 있지만, 「Lecture Translator」 이름과 아이콘(`icons/`)은 이 프로젝트에만 씁니다. 고쳐서 따로 배포할 때는 다른 이름과 아이콘을 써 주세요.
