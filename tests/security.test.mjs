@@ -28,7 +28,7 @@ function makeChrome(local) {
   return {
     listeners, tabMap: tabs,
     runtime: {
-      id: 'ext', onMessage: { addListener: (f) => listeners.push(f) },
+      id: 'ext', onMessage: { addListener: (f) => listeners.push(f) }, onInstalled: { addListener() {} },
       getURL: (p) => `chrome-extension://ext/${p}`, getManifest: () => ({ content_scripts: [] }),
       sendMessage: async () => ({ ok: true }), openOptionsPage() {}, getPlatformInfo() {},
     },
