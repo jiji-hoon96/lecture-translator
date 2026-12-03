@@ -8,6 +8,9 @@ let active = null; // { tabId, mode: 'offscreen' | 'fallback' | 'captions' }
 const restored = chrome.storage.session.get('active').then((s) => { active = s.active || null; });
 function setActive(v) { active = v; chrome.storage.session.set({ active: v }); }
 
+// 처음 설치하면 설정 화면부터 연다. 번역 모델과 키가 없으면 아무것도 되지 않는다
+chrome.runtime.onInstalled.addListener(({ reason }) => { if (reason === 'install') chrome.runtime.openOptionsPage(); });
+
 let glossaryCache = null;
 // 용어집은 늘 확장에 든 glossary.json 을 쓴다. 예전 버전이 저장소에 남긴 용어집이 새 용어집을 가리지 않게
 async function loadGlossary() {
@@ -138,6 +141,11 @@ async function start(tabId) {
   if (!settings.llmModel) {
     chrome.runtime.openOptionsPage();
     return { ok: false, error: '번역 모델이 정해지지 않았습니다. 설정 화면에서 번역 모델을 먼저 입력하세요.' };
+  }
+  // 주소를 비우면 공식 API 로 가는데, 공식 API 는 키가 있어야 한다(로컬 서버만 키 없이 된다)
+  if (!settings.llmKey && !settings.llmBaseUrl) {
+    chrome.runtime.openOptionsPage();
+    return { ok: false, error: '번역 API 키가 없습니다. 설정 화면에서 API 키를 넣거나, 키가 필요 없는 로컬 서버라면 Base URL 을 입력하세요.' };
   }
   if (!(await ensureContent(tabId))) return { ok: false, error: '이 페이지에는 자막을 띄울 수 없습니다. 브라우저 설정 화면이나 웹 스토어 같은 페이지는 확장이 손댈 수 없습니다.' };
   // 페이지가 자막 파일(VTT)을 받아 두었으면 음성 인식 없이 그 자막을 미리 번역해 쓴다.

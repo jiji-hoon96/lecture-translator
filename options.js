@@ -21,9 +21,12 @@ const keysReady = Secrets.migrate().catch(() => {});
   paintStt();
   // 예전의 「영어 원문」 체크박스를 끈 사람은 우리말 쪽으로 옮긴다. 켠 값(예전 기본값)은 새 기본값으로 둔다
   document.getElementById('termStyle').value = s.termStyle || (s.termsEnglish === false ? 'korean' : 'balanced');
+  // 아직 번역 모델을 저장하지 않았으면 처음 쓰는 순서를 보여 준다
+  document.getElementById('firstRun').hidden = !!s.llmModel;
   if (await Managed.load()) {
     document.getElementById('modelSection').hidden = true;
     document.getElementById('managedNote').hidden = false;
+    document.getElementById('firstRun').hidden = true;
   }
 })();
 // 번역 설정이라 다음에 자막을 시작할 때부터 적용된다
