@@ -1,7 +1,7 @@
 // 화면 범위 번역. 페이지를 어둡게 덮고 마우스로 사각형을 끌어 고르면, 서비스 워커가 보이는 화면을 찍고
 // 여기서 고른 범위만 잘라 번역 모델에 보낸다(모델이 이미지를 직접 읽는다). 결과는 고른 범위 옆 카드로 보여 준다
 (() => {
-  if (globalThis.__ltRegion) return;
+  if (globalThis.__ltRegion === true) return;
   globalThis.__ltRegion = true;
 
   // Anthropic 이 권하는 긴 변 길이. 이보다 크면 모델 쪽에서 줄이므로 미리 줄여 보낸다
@@ -35,6 +35,7 @@
     let x0 = 0, y0 = 0, dragging = false;
     const box = (e) => ({ left: Math.min(x0, e.clientX), top: Math.min(y0, e.clientY), width: Math.abs(e.clientX - x0), height: Math.abs(e.clientY - y0) });
     mask.addEventListener('pointerdown', (e) => {
+      if (!e.isTrusted) return; // 웹 페이지가 만든 가짜 마우스 이벤트로 범위를 고르지 못하게
       if (e.button !== 0) return;
       e.preventDefault();
       dragging = true;
@@ -45,11 +46,13 @@
       rectEl.hidden = false;
     });
     mask.addEventListener('pointermove', (e) => {
+      if (!e.isTrusted) return;
       if (!dragging) return;
       const b = box(e);
       Object.assign(rectEl.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
     });
     mask.addEventListener('pointerup', (e) => {
+      if (!e.isTrusted) return;
       if (!dragging) return;
       dragging = false;
       const b = box(e);
@@ -152,6 +155,7 @@
       card.addEventListener('keydown', onCardKey);
       // 카드 안에서 생긴 클릭과 휠이 페이지(플레이어)로 가지 않게 한다
       for (const t of ['click', 'mousedown', 'pointerdown', 'dblclick', 'wheel']) card.addEventListener(t, (e) => e.stopPropagation());
+      for (const t of ['click', 'keydown']) card.addEventListener(t, (e) => { if (!e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
     }
     card.dataset.state = state;
     card.querySelector('.lt-region-body').textContent = text;

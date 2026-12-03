@@ -2,7 +2,8 @@
 (() => {
   // 시작할 때 background 가 이 스크립트를 다시 넣을 수 있어서 두 번 돌지 않게 막는다.
   // 확장을 다시 불러오면 이전 스크립트는 남아 있어도 chrome.runtime 이 끊기므로, 살아 있는 인스턴스가 있을 때만 막는다
-  if (globalThis.__ltAlive?.()) return;
+  // 페이지가 같은 이름의 요소(id="__ltAlive")를 넣어도 함수가 아니면 무시한다
+  if (typeof globalThis.__ltAlive === 'function' && globalThis.__ltAlive()) return;
   globalThis.__ltAlive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
   // 끊긴 이전 인스턴스가 남긴 자막과 패널은 지운다(같은 id 가 둘이 되지 않게)
   for (const id of ['lt-overlay', 'lt-panel', 'lt-panel-btn', 'lt-fallback-btn', 'lt-hide-yt-cc']) document.getElementById(id)?.remove();
@@ -842,16 +843,27 @@
       // 세션의 첫 저장 때만, 쓰기 전에 오래된 기록 정리 (저장 공간이 찬 상태에서도 새 기록이 들어가게)
       if (!s.pruned) {
         s.pruned = true;
-        const keys = Object.keys(await chrome.storage.local.get(null))
-          .filter((k) => k.startsWith(KEY_PREFIX) && k !== key)
-          .sort((a, b) => Number(b.slice(KEY_PREFIX.length)) - Number(a.slice(KEY_PREFIX.length)));
-        const old = keys.slice(MAX_SESSIONS - 1);
+        const old = sessionsToPrune(await chrome.storage.local.get(null), key, s.url, KEY_PREFIX, MAX_SESSIONS);
         if (old.length) await chrome.storage.local.remove(old);
       }
       await chrome.storage.local.set({ [key]: s });
     } catch (e) { console.warn('강의 기록 저장 실패:', e); }
   }
   addEventListener('pagehide', () => saveSession());
+  // 지울 기록을 고른다. 모두 합쳐 max 개까지 두고, 넘치면 지금 사이트(출처)의 오래된 기록부터 지운다.
+  // 지금 사이트에 지울 기록이 없을 때만 다른 사이트의 가장 오래된 기록을 지운다.
+  // 한 페이지가 자막 파일을 바꿔 끼우며 새 기록을 계속 만들어도 다른 사이트의 기록은 밀려나지 않는다(자막은 다른 사이트로 넘어가면 멈춘다)
+  function sessionsToPrune(all, key, url, prefix, max) {
+    const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+    const mine = originOf(url);
+    const oldest = (a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length));
+    const keys = Object.keys(all).filter((k) => k.startsWith(prefix) && k !== key).sort(oldest);
+    const over = keys.length - (max - 1);
+    if (over <= 0) return [];
+    const own = keys.filter((k) => originOf(all[k]?.url) === mine);
+    const others = keys.filter((k) => originOf(all[k]?.url) !== mine);
+    return [...own, ...others].slice(0, over);
+  }
 
   function onCaption(msg) {
     if (msg.kind === 'final' || msg.kind === 'translated') record(msg);
@@ -976,7 +988,7 @@
   }
 
   // 자막 출처를 고른다. 1) 영상의 <track> 2) 주소 마지막 부분(introduction 등)이 파일 이름에 든 자막 파일
-  // 3) 주소가 바뀐 뒤에 처음 받은 자막 파일 4) 페이지의 자막 목록(master.dev 의 Transcripts) 5) 플레이어가 넣어 둔 자막
+  // 3) 주소가 바뀐 뒤에 처음 받은 자막 파일 4) 페이지에 그려진 자막 목록 5) 플레이어가 넣어 둔 자막
   // 6) 가장 최근 자막 파일. allowStale=false 면 6) 을 쓰지 않는다. 차시를 옮긴 직후에는 6) 이 이전 차시 자막일 수 있어서다
   function findSource(allowStale = true) {
     // YouTube: CC 를 켜면 플레이어가 받는 timedtext 중 지금 영상(v)의 것. 영상 id 로 고르므로 이전 영상 자막이 섞이지 않는다
@@ -1008,7 +1020,7 @@
     const latest = all.pop();
     return allowStale && latest ? { kind: 'vtt', id: latest, url: latest } : null;
   }
-  // master.dev 자막 패널: <a class="line" href="/courses/<강의>/<차시>/?t=6">문장 조각</a>.
+  // 페이지의 자막 목록: 문장 조각마다 <a class="line" href="<차시 경로>?t=6"> 처럼 차시 주소와 시각을 단 링크로 그리는 사이트가 있다.
   // 링크 경로가 지금 주소와 같을 때만 쓴다(차시를 옮긴 직후 이전 차시 패널이 남아 있을 수 있음)
   function domCues() {
     const here = location.pathname.replace(/\/+$/, '');
@@ -1025,7 +1037,7 @@
   }
 
   // 플레이어가 자막 파일을 받지 않았을 때(자막 CC 가 꺼져 있거나 아직 재생 전) 이웃 차시의 자막 주소로 이 차시의 주소를 짐작한다.
-  // master.dev 처럼 「번호-차시이름.vtt」 규칙인 사이트에서, 같은 강의의 자막 주소(이번에 받은 것이나 지난 기록)와
+  // 자막 파일 이름이 「번호-차시이름.vtt」 규칙인 사이트에서, 같은 강의의 자막 주소(이번에 받은 것이나 지난 기록)와
   // 페이지의 차시 목록 순서를 맞춰 번호를 정한다. 주소마다 한 번만 시도한다
   const guessedFor = new Set();
   async function knownVtts() {
@@ -1037,7 +1049,9 @@
       for (const [k, v] of Object.entries(all)) {
         if (!k.startsWith(globalThis.Transcript.KEY_PREFIX) || !v?.captionsUrl || !isVtt(v.captionsUrl)) continue;
         let p = ''; try { p = new URL(v.url).pathname.replace(/\/+$/, '').replace(/[^/]+$/, ''); } catch {}
-        if (p === parent) urls.push(v.captionsUrl);
+        // 같은 사이트의 기록만 본다. 경로만 비교하면 다른 사이트가 경로를 흉내 내 이 사람이 들은 강의를 알아낼 수 있다
+        let o = ''; try { o = new URL(v.url).origin; } catch {}
+        if (p === parent && o === location.origin) urls.push(v.captionsUrl);
       }
     } catch {}
     return [...new Set(urls)];
@@ -1422,6 +1436,10 @@
   // 키는 검색창이나 버튼, 문장 줄처럼 직접 조작하는 요소에 포커스가 있을 때만 막는다. 박스 자체에 포커스가 있을 때까지 막으면 플레이어 단축키가 죽는다
   const CONTROL = 'input, textarea, button, [role="button"]';
   function isolateEvents(el) {
+    // 웹 페이지가 만든 가짜 클릭과 키 입력(el.click(), dispatchEvent)은 받지 않는다. 요약이나 설명 버튼을 페이지가 대신 눌러 API 비용을 쓰게 할 수 있어서다
+    for (const t of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'pointermove', 'keydown', 'keyup', 'keypress', 'input', 'change', 'submit']) {
+      el.addEventListener(t, (e) => { if (!e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    }
     for (const t of ['keydown', 'keyup', 'keypress']) {
       el.addEventListener(t, (e) => { if (e.target !== box && e.target.closest?.(CONTROL)) e.stopPropagation(); });
     }

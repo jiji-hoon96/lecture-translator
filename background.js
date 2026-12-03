@@ -1,5 +1,7 @@
 // 서비스 워커: 시작/중지 제어, tabCapture → offscreen 문서, 자막 메시지 중계.
-importScripts('lib/managed.js');
+importScripts('lib/managed.js', 'lib/secrets.js');
+// 예전 버전이 storage.local 에 둔 키를 IndexedDB 로 옮긴다. 설정을 읽기 전에 끝나 있어야 한다
+const migrated = Secrets.migrate().catch((e) => console.warn('키를 옮기지 못함:', e));
 const OFFSCREEN = 'offscreen.html';
 let active = null; // { tabId, mode: 'offscreen' | 'fallback' | 'captions' }
 // 서비스 워커는 30초쯤 쉬면 내려가서 전역 변수가 사라진다. 실행 상태는 storage.session 에도 둔다
@@ -12,9 +14,12 @@ async function loadGlossary() {
   glossaryCache ??= fetch(chrome.runtime.getURL('glossary.json')).then((r) => r.json()).catch(() => ({}));
   return glossaryCache;
 }
-// forTab: 웹 페이지(콘텐츠 스크립트)로 보내는 설정이면 번역 API 키를 뺀다. 번역 요청은 LLM_FETCH 에서 서비스 워커가 키를 붙인다
+// forTab: 웹 페이지(콘텐츠 스크립트)로 보내는 설정이면 키를 모두 뺀다. 번역 요청은 LLM_FETCH 에서 서비스 워커가 키를 붙인다
 async function loadSettings({ forTab = false } = {}) {
+  await migrated;
   const s = await chrome.storage.local.get(null);
+  for (const k of Secrets.KEYS) delete s[k];
+  if (!forTab) Object.assign(s, await Secrets.get());
   // 강의 기록과 사용량은 설정이 아니므로 START 메시지에 실려 가지 않게 뺀다
   for (const k of Object.keys(s)) if (k.startsWith('transcript:') || k.startsWith('pretrans:') || k === 'usage' || k === 'glossary') delete s[k];
   s.sourceLang ||= 'en';
@@ -25,7 +30,7 @@ async function loadSettings({ forTab = false } = {}) {
   // 팀 배포본이면 번역 API 설정은 zip 에 든 값이 이긴다
   const managed = await Managed.load();
   if (managed) Object.assign(s, managed);
-  if (forTab) delete s.llmKey;
+  if (forTab) for (const k of Secrets.KEYS) delete s[k];
   return s;
 }
 
@@ -145,7 +150,7 @@ async function start(tabId) {
     if (res.result && !String(res.result).startsWith('no-')) { attempts = 6; ytCcOff = !res.wasOn; }
   }
   const tried = await tryCaptions(tabId, tabSettings, attempts, gen);
-  if (tried.ok) { setActive({ tabId, mode: 'captions', ytCcOff }); return { ok: true, mode: 'captions' }; }
+  if (tried.ok) { setActive({ tabId, mode: 'captions', ytCcOff, origin: originOf(tab?.url) }); return { ok: true, mode: 'captions' }; }
   const langSkip = tried.skip?.reason === 'lang' ? tried.skip.text : '';
   if (ytCcOff) chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: disableYouTubeCaptions }).catch(() => {});
   if (gen !== startGen) return { ok: false, error: '시작을 취소했습니다.' };
@@ -168,7 +173,9 @@ async function start(tabId) {
     // 이 시작이 만든 문서만 닫는다. 시작은 한 줄로 처리하므로 다른 시작의 문서를 닫을 일은 없다
     await chrome.offscreen.closeDocument().catch(() => {});
     try {
-      await chrome.tabs.sendMessage(tabId, { type: 'FALLBACK_START', settings: { ...tabSettings, run } });
+      // 페이지 안 폴백에서 Deepgram 을 쓰면 그 탭이 Deepgram 에 직접 연결하므로, 사용자가 시작한 이 탭에만 Deepgram 키를 보낸다
+      const dg = settings.sttProvider === 'deepgram' ? { deepgramKey: settings.deepgramKey } : {};
+      await chrome.tabs.sendMessage(tabId, { type: 'FALLBACK_START', settings: { ...tabSettings, ...dg, run } });
     } catch {
       return { ok: false, error: '이 탭과 연결되지 않았습니다. 탭을 새로 고친 뒤 다시 시작하세요.' };
     }
@@ -199,15 +206,36 @@ async function stop() {
 
 // ── 자막 파일 대신 받기. 아무 주소나 대신 받아 주는 통로가 되지 않게 막는다.
 // 웹 페이지가 내부망 주소를 .vtt 로 꾸며 자막 후보에 올릴 수 있어서, 사설망과 이 컴퓨터 주소를 막고 VTT 본문만 돌려준다
+// 주소 모양만 본다. 공개 도메인이 사설 IP 로 풀리는 경우(DNS)는 확장에서 막을 수 없다
 function isPrivateHost(host) {
-  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (h === 'localhost' || /\.(localhost|local|internal|lan|home|corp)$/.test(h) || !h.includes('.') && !h.includes(':')) return true;
+  // 끝의 점(localhost.)은 같은 주소라 떼고 본다
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
+  if (h === 'localhost' || /\.(localhost|local|localdomain|internal|intranet|lan|home|home\.arpa|corp)$/.test(h) || !h.includes('.') && !h.includes(':')) return true;
   const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (m) {
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+    const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0 && c === 0) || (a === 198 && (b === 18 || b === 19));
   }
-  return h.includes(':') && (h === '::1' || h === '::' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith('::ffff:'));
+  // IPv6: 루프백, IPv4 를 품은 주소(::, ::ffff:, 64:ff9b::, 2002:), 사설(fc, fd), 링크·사이트 로컬(fe80~feff), 멀티캐스트(ff)
+  return h.includes(':') && (h.startsWith('::') || /^f[cdf]/.test(h) || /^fe[89a-f]/.test(h) || h.startsWith('64:ff9b:') || h.startsWith('2002:'));
+}
+function originOf(url) { try { return new URL(url).origin; } catch { return ''; } }
+// 응답 본문을 상한까지만 읽는다. 끝없이 흘리는 응답이 서비스 워커 메모리를 채우지 않게 한다
+const MAX_CAPTION_BYTES = 5 * 1024 * 1024;
+async function readCapped(r, max = MAX_CAPTION_BYTES) {
+  const reader = r.body?.getReader();
+  if (!reader) return '';
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { reader.cancel().catch(() => {}); throw new Error('자막 파일이 너무 큽니다'); }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
 }
 function vttUrlOk(raw) {
   try {
@@ -216,19 +244,36 @@ function vttUrlOk(raw) {
   } catch { return false; }
 }
 
-// ── 번역 요청 대리. 설정된 번역 서버와 공식 주소의 출처(origin)와 경로가 정확히 맞을 때만 보내고, 키는 여기서 붙인다
+// ── 번역 요청 대리. 지금 설정의 번역 주소 하나와 정확히 같을 때만 보내고, 키는 여기서 붙인다.
+// lib/translator.js 의 _request 가 만드는 주소와 같은 규칙이다
+function llmEndpoint(s) {
+  if (s.llmProvider === 'anthropic') return (s.llmBaseUrl || 'https://api.anthropic.com').replace(/\/+$/, '').replace(/\/v1$/, '') + '/v1/messages';
+  return (s.llmBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
+}
 function llmUrlOk(raw, s) {
-  let u;
-  try { u = new URL(raw); } catch { return false; }
-  if (u.username || u.password || !/^https?:$/.test(u.protocol)) return false;
-  const bases = [s.llmBaseUrl, 'https://api.openai.com/v1', 'https://api.anthropic.com/v1'].filter(Boolean);
-  return bases.some((b) => {
-    let bu;
-    try { bu = new URL(b); } catch { return false; }
-    if (bu.origin !== u.origin) return false;
-    const dir = bu.pathname.replace(/\/+$/, '').replace(/\/v1$/, '');
-    return !u.pathname.includes('/../') && (u.pathname === dir || u.pathname.startsWith(dir + '/'));
-  });
+  try {
+    const u = new URL(raw), e = new URL(llmEndpoint(s));
+    return !u.username && !u.password && /^https?:$/.test(u.protocol) && !u.search && !u.hash && u.href === e.href;
+  } catch { return false; }
+}
+// 본문도 본다. 설정한 모델이어야 하고, 출력 길이와 본문 크기에 상한을 둔다(번역기가 쓰는 최대값은 8000 토큰)
+const MAX_LLM_BODY = 12 * 1024 * 1024;
+function llmBodyOk(body, s) {
+  if (typeof body !== 'string' || body.length > MAX_LLM_BODY) return false;
+  let b;
+  try { b = JSON.parse(body); } catch { return false; }
+  return b && b.model === s.llmModel && Number.isFinite(b.max_tokens) && b.max_tokens > 0 && b.max_tokens <= 8000 && !b.stream;
+}
+// 보내는 곳(탭 또는 확장 화면)마다 1분에 보낼 수 있는 번역 요청 수. 강의 하나를 미리 번역할 때도 이 안에 든다
+const LLM_RATE = 90;
+const llmCalls = new Map();
+function llmRateOk(key) {
+  const now = Date.now();
+  const recent = (llmCalls.get(key) || []).filter((t) => now - t < 60000);
+  if (recent.length >= LLM_RATE) { llmCalls.set(key, recent); return false; }
+  recent.push(now);
+  llmCalls.set(key, recent);
+  return true;
 }
 const PASS_HEADERS = ['content-type', 'anthropic-version', 'anthropic-dangerous-direct-browser-access'];
 // 서비스 워커는 응답을 30초 넘게 기다리면 내려갈 수 있다. 요약 노트처럼 긴 요청 동안은 확장 API 를 불러 살려 둔다
@@ -238,22 +283,21 @@ async function keepAlive(promise) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.type === 'START') { serial(() => start(msg.tabId)).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e.message || e) })); return true; }
-  if (msg.type === 'STOP') { startGen++; serial(stop).then(sendResponse, () => sendResponse({ ok: true })); return true; }
+  if (msg.type === 'START' && !sender.tab) { serial(() => start(msg.tabId)).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e.message || e) })); return true; }
+  if (msg.type === 'STOP' && !sender.tab) { startGen++; serial(stop).then(sendResponse, () => sendResponse({ ok: true })); return true; }
   // 콘텐츠 스크립트가 더 나은 자막 출처를 찾았을 때(음성 인식 중 YouTube CC 켜기) 같은 탭에서 다시 시작
   if (msg.type === 'RESTART' && sender.tab) {
     serial(async () => { await restored; if (active?.tabId !== sender.tab.id) return; await stop(); await start(sender.tab.id); });
   }
-  // 자막 파일은 다른 도메인(captions.master.dev 등)에 있어 콘텐츠 스크립트가 직접 받으면 CORS 에 막힐 수 있다.
+  // 자막 파일은 다른 도메인(자막 전용 CDN 등)에 있어 콘텐츠 스크립트가 직접 받으면 CORS 에 막힐 수 있다.
   // 서비스 워커는 host_permissions 로 받을 수 있다
   if (msg.type === 'FETCH_VTT') {
     if (!vttUrlOk(msg.url)) { sendResponse({ error: 'vtt 주소가 아님' }); return; }
-    fetch(msg.url, { credentials: 'omit' })
+    // 리다이렉트는 따라가지 않는다. 따라가면 검사를 통과한 주소가 내부망 주소로 넘겨도 요청이 이미 나간 뒤다
+    fetch(msg.url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000) })
       .then(async (r) => {
-        // CDN 이 다른 주소로 넘기는 경우가 있어 리다이렉트는 따라가되, 마지막 주소도 같은 규칙으로 다시 본다
-        if (r.redirected && !vttUrlOk(r.url)) return sendResponse({ error: '허용되지 않은 주소로 넘어감' });
         if (!r.ok) return sendResponse({ error: `HTTP ${r.status}`, status: r.status });
-        const text = await r.text();
+        const text = await readCapped(r);
         if (!/^﻿?WEBVTT/.test(text)) return sendResponse({ error: 'VTT 파일이 아님' });
         sendResponse({ text });
       })
@@ -269,7 +313,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (u.protocol === 'https:' && /(^|\.)youtube\.com$/.test(u.hostname) && u.pathname === '/api/timedtext') { u.searchParams.set('fmt', 'json3'); u.searchParams.delete('tlang'); url = u.href; }
     } catch {}
     if (!url) { sendResponse({ error: 'YouTube 자막 주소가 아님' }); return; }
-    fetch(url).then(async (r) => (r.ok ? sendResponse({ text: await r.text() }) : sendResponse({ error: `HTTP ${r.status}` })))
+    fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20000) }).then(async (r) => (r.ok ? sendResponse({ text: await readCapped(r) }) : sendResponse({ error: `HTTP ${r.status}` })))
       .catch((e) => sendResponse({ error: String(e.message || e) }));
     return true;
   }
@@ -277,6 +321,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'LLM_FETCH') {
     loadSettings().then(async (s) => {
       if (msg.init?.method !== 'POST' || typeof msg.url !== 'string' || !llmUrlOk(msg.url, s)) return sendResponse({ error: '허용되지 않은 번역 주소' });
+      if (!llmBodyOk(msg.init.body, s)) return sendResponse({ error: '허용되지 않은 번역 요청' });
+      if (!llmRateOk(sender.tab ? `tab:${sender.tab.id}` : 'ext')) return sendResponse({ error: '번역 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.' });
       const headers = {};
       for (const [k, v] of Object.entries(msg.init.headers || {})) if (PASS_HEADERS.includes(k.toLowerCase())) headers[k.toLowerCase()] = v;
       if (s.llmKey) {
@@ -295,7 +341,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'CAPTURE_TAB' && sender.tab) {
     if (!sender.tab.active) { sendResponse({ error: '이 탭이 화면에 보일 때만 찍을 수 있습니다.' }); return; }
     chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'png' })
-      .then((dataUrl) => sendResponse({ dataUrl }), (e) => sendResponse({ error: `화면을 찍지 못했습니다. ${e.message || e}` }));
+      .then(async (dataUrl) => {
+        // 찍는 사이에 다른 탭으로 바뀌었으면 그 화면은 넘기지 않는다
+        const now = await chrome.tabs.get(sender.tab.id).catch(() => null);
+        sendResponse(now?.active ? { dataUrl } : { error: '찍는 동안 탭이 바뀌었습니다. 다시 시도하세요.' });
+      }, (e) => sendResponse({ error: `화면을 찍지 못했습니다. ${e.message || e}` }));
     return true;
   }
   if (msg.type === 'GET_SETTINGS') { loadSettings({ forTab: !!sender.tab }).then(sendResponse); return true; }
@@ -330,6 +380,13 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
       const s = await loadSettings({ forTab: true });
       chrome.tabs.sendMessage(tabId, { type: 'STATUS', status: 'listening', resume: true, run, topic: s.topic, sourceLang: s.sourceLang, targetLang: s.targetLang }).catch(() => {});
     } else if (mode === 'captions') {
+      // 다른 사이트로 넘어갔으면 다시 켜지 않는다. 링크 하나로 사용자가 켜지 않은 사이트에서 번역(API 비용)이 돌지 않게 한다
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!active.origin || originOf(tab?.url) !== active.origin) {
+        await stop();
+        chrome.tabs.sendMessage(tabId, { type: 'NOTICE', text: '다른 사이트로 옮겨서 자막을 멈췄습니다. 이 페이지에서도 쓰려면 확장 아이콘을 눌러 다시 시작하세요.' }).catch(() => {});
+        return;
+      }
       await stop();
       const r = await start(tabId);
       if (!r.ok) chrome.tabs.sendMessage(tabId, { type: 'NOTICE', kind: 'error', text: `페이지가 다시 열려서 자막을 이어 가지 못했습니다. ${r.error}` }).catch(() => {});

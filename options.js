@@ -12,8 +12,11 @@ for (const id of ['sourceLang', 'targetLang']) {
   document.getElementById(id).replaceChildren(...list.map((l) => new Option(l.code === 'auto' ? l.label : `${l.label} (${l.en})`, l.code)));
   document.getElementById(id).value = Langs.DEFAULT[id === 'sourceLang' ? 'source' : 'target'];
 }
+// 키는 storage.local 이 아니라 lib/secrets.js 의 IndexedDB 에 있다(웹 페이지 쪽 확장 코드가 읽지 못하게)
+const keysReady = Secrets.migrate().catch(() => {});
 (async () => {
-  const s = await chrome.storage.local.get(null);
+  await keysReady;
+  const s = { ...(await chrome.storage.local.get(null)), ...(await Secrets.get()) };
   fields.forEach((f) => { if (s[f] != null) document.getElementById(f).value = s[f]; });
   paintStt();
   // 예전의 「영어 원문」 체크박스를 끈 사람은 우리말 쪽으로 옮긴다. 켠 값(예전 기본값)은 새 기본값으로 둔다
@@ -31,6 +34,9 @@ document.getElementById('save').onclick = async () => {
   // 팀 배포본에서는 숨긴 번역 모델 칸을 저장하지 않는다
   const skip = (await Managed.load()) ? Managed.FIELDS : [];
   fields.filter((f) => !skip.includes(f)).forEach((f) => (out[f] = document.getElementById(f).value.trim()));
+  const secret = {};
+  for (const k of Secrets.KEYS) if (k in out) { secret[k] = out[k]; delete out[k]; }
+  await Secrets.set(secret);
   await chrome.storage.local.set(out);
   document.getElementById('saved').textContent = '저장됨';
   setTimeout(() => (document.getElementById('saved').textContent = ''), 2000);
@@ -117,12 +123,13 @@ async function paintUsage() {
 // 키 하나를 IDE 등 다른 도구와 같이 쓰면 그 사용분도 합쳐진 값이다.
 async function paintGatewaySpend() {
   const out = document.getElementById('gatewaySpend');
-  const s = { ...(await chrome.storage.local.get(['llmBaseUrl', 'llmKey'])), ...(await Managed.load()) };
+  await keysReady;
+  const s = { ...(await chrome.storage.local.get(['llmBaseUrl'])), ...(await Secrets.get()), ...(await Managed.load()) };
   if (!s.llmBaseUrl || !s.llmKey) { out.textContent = '게이트웨이 비용: Base URL 과 API 키를 저장하면 조회합니다.'; return; }
   out.textContent = '게이트웨이 비용 조회 중…';
   const base = s.llmBaseUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
   try {
-    const r = await fetch(base + '/key/info', { headers: { authorization: `Bearer ${s.llmKey}` } });
+    const r = await fetch(base + '/key/info', { headers: { authorization: `Bearer ${s.llmKey}` }, redirect: 'error', credentials: 'omit' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const info = (await r.json())?.info;
     if (typeof info?.spend !== 'number') throw new Error('응답에 spend 없음');
@@ -160,7 +167,7 @@ document.getElementById('test').onclick = async (e) => {
     const vision = await visionNote(tr);
     // 웹 페이지 안의 번역(자막 파일 모드, 설명, 요약)은 서비스 워커가 키를 붙여 대신 보낸다. 그 경로도 시험한다.
     // 서비스 워커는 저장된 설정을 쓰므로, 화면 값이 저장 값과 다르면 저장하라고 알린다
-    const saved = { ...(await chrome.storage.local.get(Managed.FIELDS)), ...(managed || {}) };
+    const saved = { ...(await chrome.storage.local.get(Managed.FIELDS)), ...(await Secrets.get()), ...(managed || {}) };
     const unsaved = !managed && ['llmProvider', 'llmBaseUrl', 'llmKey', 'llmModel'].some((f) => (saved[f] || '') !== (v(f) || ''));
     if (unsaved) {
       out.textContent = `연결됐습니다. ${cfg.model} 이 ${ms}ms 만에 응답했습니다. 웹 페이지 안에서도 이 설정을 쓰려면 「설정 저장」을 누르세요. ${vision}`;
