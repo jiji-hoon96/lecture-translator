@@ -56,3 +56,7 @@ __pycache__/
 # 팀 배포용 키. zip 에만 넣는다(scripts/build-zip.sh)
 managed.json
 dist/
+
+# 시험용 의존성(tests/)
+node_modules/
+package-lock.json

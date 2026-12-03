@@ -264,16 +264,30 @@ function llmBodyOk(body, s) {
   try { b = JSON.parse(body); } catch { return false; }
   return b && b.model === s.llmModel && Number.isFinite(b.max_tokens) && b.max_tokens > 0 && b.max_tokens <= 8000 && !b.stream;
 }
-// 보내는 곳(탭 또는 확장 화면)마다 1분에 보낼 수 있는 번역 요청 수. 강의 하나를 미리 번역할 때도 이 안에 든다
+// 보내는 곳(탭 또는 확장 화면)마다 1분에 보낼 수 있는 번역 요청 수. 넘으면 거절하지 않고 자리가 날 때까지 기다린다.
+// 거절하면 미리 번역이 묶음을 반으로 나눠 다시 보내다가 실패로 끝나서다. 2분 넘게 기다려야 하거나 기다리는 요청이 너무 많으면 거절한다
 const LLM_RATE = 90;
+const LLM_MAX_WAIT = 120000;
+const LLM_MAX_PENDING = 200;
 const llmCalls = new Map();
-function llmRateOk(key) {
-  const now = Date.now();
-  const recent = (llmCalls.get(key) || []).filter((t) => now - t < 60000);
-  if (recent.length >= LLM_RATE) { llmCalls.set(key, recent); return false; }
-  recent.push(now);
-  llmCalls.set(key, recent);
-  return true;
+const llmPending = new Map();
+async function llmSlot(key) {
+  if ((llmPending.get(key) || 0) >= LLM_MAX_PENDING) return false;
+  llmPending.set(key, (llmPending.get(key) || 0) + 1);
+  try {
+    const deadline = Date.now() + LLM_MAX_WAIT;
+    for (;;) {
+      const now = Date.now();
+      const recent = (llmCalls.get(key) || []).filter((t) => now - t < 60000);
+      llmCalls.set(key, recent);
+      if (recent.length < LLM_RATE) { recent.push(now); return true; }
+      const wait = 60000 - (now - recent[0]) + 50;
+      if (now + wait > deadline) return false;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  } finally {
+    llmPending.set(key, llmPending.get(key) - 1);
+  }
 }
 const PASS_HEADERS = ['content-type', 'anthropic-version', 'anthropic-dangerous-direct-browser-access'];
 // 서비스 워커는 응답을 30초 넘게 기다리면 내려갈 수 있다. 요약 노트처럼 긴 요청 동안은 확장 API 를 불러 살려 둔다
@@ -322,7 +336,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     loadSettings().then(async (s) => {
       if (msg.init?.method !== 'POST' || typeof msg.url !== 'string' || !llmUrlOk(msg.url, s)) return sendResponse({ error: '허용되지 않은 번역 주소' });
       if (!llmBodyOk(msg.init.body, s)) return sendResponse({ error: '허용되지 않은 번역 요청' });
-      if (!llmRateOk(sender.tab ? `tab:${sender.tab.id}` : 'ext')) return sendResponse({ error: '번역 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.' });
+      if (!(await keepAlive(llmSlot(sender.tab ? `tab:${sender.tab.id}` : 'ext')))) return sendResponse({ error: '번역 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.' });
       const headers = {};
       for (const [k, v] of Object.entries(msg.init.headers || {})) if (PASS_HEADERS.includes(k.toLowerCase())) headers[k.toLowerCase()] = v;
       if (s.llmKey) {

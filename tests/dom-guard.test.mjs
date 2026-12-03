@@ -1,0 +1,21 @@
+import { JSDOM } from 'jsdom';
+import fs from 'node:fs';
+const REPO = process.argv[2];
+const src = fs.readFileSync(`${REPO}/content.js`, 'utf8');
+const start = src.indexOf('  const CONTROL =');
+const end = src.indexOf('\n  }\n', src.indexOf('  function isolateEvents')) + 4;
+const dom = new JSDOM('<div id="lt-panel"><button class="lt-summarize">요약</button></div>');
+const { window } = dom;
+const fn = new window.Function(src.slice(start, end) + '\nreturn isolateEvents;')();
+const panel = window.document.getElementById('lt-panel');
+let n = 0;
+panel.querySelector('.lt-summarize').onclick = () => n++;
+fn(panel);
+panel.querySelector('.lt-summarize').click();
+panel.querySelector('.lt-summarize').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+console.log(n === 0 ? 'ok   페이지가 만든 클릭 2번이 요약 버튼에 닿지 않았다' : `FAIL 가짜 클릭 ${n}번이 닿았다`);
+// region.js 의 고르기 막: 가짜 pointer 이벤트로 범위를 고르지 못한다
+const r = fs.readFileSync(`${REPO}/region.js`, 'utf8');
+console.log(/addEventListener\('pointerdown', \(e\) => \{\n\s+if \(!e\.isTrusted\) return;/.test(r) && (r.match(/if \(!e\.isTrusted\) return;/g) || []).length >= 3 ? 'ok   범위 고르기 막의 pointer 이벤트 3개가 가짜 이벤트를 거른다' : 'FAIL region 가드 없음');
+const k = fs.readFileSync(`${REPO}/lib/keyguard.js`, 'utf8');
+console.log(k.includes('if (!e.isTrusted) return;') ? 'ok   키 가드가 가짜 키 입력을 확장 키 처리로 넘기지 않는다' : 'FAIL keyguard');
