@@ -300,3 +300,39 @@
 }
 #lt-region-card[data-state="busy"] .lt-region-body { color: oklch(0.99 0 0 / 0.62); }
 #lt-region-card[data-state="error"] .lt-region-body { color: oklch(0.76 0.14 25); }
+
+/* ── 페이지 전체 번역(page.js). 단락 아래에 붙는 번역. 사이트 CSS 가 p, span 에 건 규칙이 닿지 않게 따로 만든 태그다 */
+lt-pt {
+  display: block !important; margin: 0.35em 0 0 !important; padding: 0 0 0 0.65em !important;
+  border-left: 2px solid oklch(0.87 0.16 92 / 0.85) !important; background: none !important;
+  color: inherit !important; opacity: 0.88; font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif !important;
+  font-size: 0.94em !important; font-weight: inherit; font-style: normal !important; line-height: 1.6 !important;
+  letter-spacing: normal !important; text-transform: none !important; text-indent: 0 !important; text-align: start !important;
+  white-space: normal !important; word-break: keep-all; overflow-wrap: anywhere; user-select: text;
+}
+
+#lt-page-bar { all: initial; }
+#lt-page-bar * { all: unset; box-sizing: border-box; }
+#lt-page-bar {
+  position: fixed; left: 16px; bottom: 16px; z-index: 2147483646; display: flex; align-items: center; gap: 8px;
+  max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 12px; border-radius: 10px;
+  background: oklch(0.2 0.008 265 / 0.96); color: oklch(0.99 0 0);
+  box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 6px 18px oklch(0 0 0 / 0.3);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  font-size: 13px; line-height: 1.45;
+}
+#lt-page-bar .lt-page-dot { display: block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: oklch(0.78 0.14 150); }
+#lt-page-bar[data-state="busy"] .lt-page-dot { background: oklch(0.87 0.16 92); }
+#lt-page-bar[data-state="error"] .lt-page-dot { background: oklch(0.76 0.14 25); }
+#lt-page-bar .lt-page-text { display: block; flex: 1; min-width: 0; }
+#lt-page-bar[data-state="error"] .lt-page-text { color: oklch(0.86 0.08 25); }
+#lt-page-bar .lt-page-off {
+  display: block; flex: none; min-height: 28px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  background: oklch(1 0 0 / 0.08); color: oklch(0.99 0 0); font-size: 13px; line-height: 20px;
+}
+#lt-page-bar .lt-page-off:hover { background: oklch(1 0 0 / 0.14); }
+#lt-page-bar .lt-page-off:focus-visible { box-shadow: 0 0 0 2px oklch(0.87 0.16 92); }
+@media (prefers-reduced-motion: no-preference) {
+  #lt-page-bar[data-state="busy"] .lt-page-dot { animation: lt-page-pulse 1.2s ease-in-out infinite; }
+}
+@keyframes lt-page-pulse { 50% { opacity: 0.35; } }

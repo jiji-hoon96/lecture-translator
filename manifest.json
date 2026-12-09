@@ -44,7 +44,8 @@
         "lib/transcript.js",
         "lib/captions.js",
         "content.js",
-        "region.js"
+        "region.js",
+        "page.js"
       ],
       "css": [
         "content.css"
@@ -91,6 +92,12 @@
         "default": "Alt+S"
       },
       "description": "화면 일부를 골라 번역"
+    },
+    "page-translate": {
+      "suggested_key": {
+        "default": "Alt+P"
+      },
+      "description": "페이지 전체 번역 켜기/끄기"
     }
   },
   "icons": {

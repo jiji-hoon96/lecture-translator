@@ -9,6 +9,7 @@ const ICON = {
   panel: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11h10"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  page: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/>',
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
   clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/>',
 };
@@ -37,6 +38,13 @@ async function startRegion() {
   window.close();
 }
 
+// 페이지 전체 번역을 켜거나 끈다. 결과는 페이지 왼쪽 아래 막대에 보인다
+async function togglePage() {
+  const tab = await currentTab();
+  if (tab) chrome.runtime.sendMessage({ type: 'PAGE_TOGGLE', tabId: tab.id }).catch(() => {});
+  window.close();
+}
+
 function commands() {
   const on = !!active;
   return [
@@ -46,6 +54,7 @@ function commands() {
       ? { id: 'toggle', title: '자막 중지', sub: MODE[active.mode] || '', icon: 'stop', primary: true, stop: true, run: stopCaptions }
       : { id: 'toggle', title: '자막 시작', sub: '자막 파일이 있으면 그것을, 없으면 음성을 인식합니다', icon: 'play', primary: true, run: startCaptions },
     { id: 'region', title: '화면 일부 번역', sub: '슬라이드나 코드 범위를 끌어서 고르면 번역합니다', icon: 'crop', keys: ['Alt', 'S'], run: startRegion },
+    { id: 'page', title: '페이지 전체 번역 켜기·끄기', sub: '글 단락마다 번역을 원문 아래에 붙입니다', icon: 'page', keys: ['Alt', 'P'], run: togglePage },
     { id: 'panel', title: '강의 기록 열기·닫기', icon: 'panel', keys: ['Alt', 'L'], run: () => sendToTab('TOGGLE_PANEL') },
     on && !elsewhere() && { id: 'overlay', title: '자막 숨기기·보이기', icon: 'captions', keys: ['Alt', 'T'], run: () => sendToTab('TOGGLE_OVERLAY') },
     { id: 'options', title: '설정 열기', sub: '번역 모델, 강의 주제, 기록 내보내기', icon: 'gear', run: () => { chrome.runtime.openOptionsPage(); window.close(); } },

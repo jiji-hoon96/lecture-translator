@@ -365,6 +365,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'REGION_START' && fromExtensionPage(sender) && msg.tabId) { startRegion(msg.tabId).then(sendResponse); return true; }
+  // 페이지 전체 번역은 비용이 드는 기능이라 확장 화면(팝업)이나 단축키에서만 켠다. 웹 페이지가 보낸 요청으로는 켜지 않는다
+  if (msg.type === 'PAGE_TOGGLE' && fromExtensionPage(sender) && msg.tabId) { togglePage(msg.tabId).then(sendResponse); return true; }
   // 화면 범위 번역용 사진. 보내온 탭이 그 창에서 지금 보이는 탭일 때만 찍는다(다른 탭 화면을 넘겨주지 않게)
   if (msg.type === 'CAPTURE_TAB' && sender.tab) {
     if (!sender.tab.active) { sendResponse({ error: '이 탭이 화면에 보일 때만 찍을 수 있습니다.' }); return; }
@@ -432,10 +434,17 @@ async function startRegion(tabId) {
   return { ok: true };
 }
 
+// 페이지 전체 번역을 켜거나 끈다(page.js)
+async function togglePage(tabId) {
+  if (!(await ensureContent(tabId))) return { ok: false, error: '이 페이지에서는 페이지 번역을 쓸 수 없습니다. 브라우저 설정 화면이나 웹 스토어 같은 페이지는 확장이 손댈 수 없습니다.' };
+  const r = await chrome.tabs.sendMessage(tabId, { type: 'PAGE_TOGGLE' }).catch(() => null);
+  return { ok: !!r, on: !!r?.on };
+}
+
 chrome.commands.onCommand.addListener(async (cmd) => {
-  if (cmd === 'region-translate') {
+  if (cmd === 'region-translate' || cmd === 'page-translate') {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab) startRegion(tab.id);
+    if (tab) (cmd === 'region-translate' ? startRegion : togglePage)(tab.id);
     return;
   }
   await restored;

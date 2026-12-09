@@ -11,7 +11,7 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then echo "주의: �
 
 # 확장에 들어가는 파일. 새 파일을 만들면 여기에 더한다
 KEEP=(
-  manifest.json background.js content.js content.css region.js
+  manifest.json background.js content.js content.css region.js page.js
   offscreen.html offscreen.js popup.html popup.js options.html options.js
   glossary.json lib worklet icons
 )
