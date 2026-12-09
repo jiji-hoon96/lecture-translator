@@ -285,6 +285,9 @@
   border-bottom: 1px solid oklch(1 0 0 / 0.08);
 }
 #lt-region-card .lt-region-title { flex: 1; font-size: 13px; color: oklch(0.99 0 0 / 0.62); }
+/* 머리줄을 끌어 카드를 옮긴다. 버튼은 그대로 누르는 손 모양 */
+#lt-region-card .lt-region-head { cursor: grab; touch-action: none; user-select: none; }
+#lt-region-card.lt-moving .lt-region-head { cursor: grabbing; }
 #lt-region-card button {
   min-height: 28px; padding: 0 10px; border-radius: 6px; color: oklch(0.99 0 0); font: inherit; font-size: 13px; cursor: pointer;
 }

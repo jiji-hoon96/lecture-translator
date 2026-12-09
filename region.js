@@ -8,6 +8,8 @@
   const MAX_EDGE = 1568;
   const MIN_SIZE = 12;
   let mask = null, card = null, translator = null, job = 0;
+  // 사용자가 카드를 끌어 옮겼으면 결과가 도착해도 고른 범위 옆으로 되돌리지 않는다
+  let moved = false;
 
   // 전체화면 요소가 <video> 자체면 자식을 그리지 않으므로 그때는 body 에 둔다(content.js 의 uiRoot 와 같은 규칙)
   function root() {
@@ -156,12 +158,17 @@
       // 카드 안에서 생긴 클릭과 휠이 페이지(플레이어)로 가지 않게 한다
       for (const t of ['click', 'mousedown', 'pointerdown', 'dblclick', 'wheel']) card.addEventListener(t, (e) => e.stopPropagation());
       for (const t of ['click', 'keydown']) card.addEventListener(t, (e) => { if (!e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+      makeDraggable(card.querySelector('.lt-region-head'));
+      // 카드 밖을 누르면 닫는다. click 이 아니라 pointerdown 을 캡처 단계에서 본다.
+      // click 으로 보면 범위를 고른 마우스를 뗄 때의 클릭이 카드가 뜨자마자 닫아 버린다
+      document.addEventListener('pointerdown', onOutside, true);
+      moved = false;
     }
     card.dataset.state = state;
     card.querySelector('.lt-region-body').textContent = text;
     card.querySelector('.lt-region-copy').hidden = state !== 'done';
     if (card.parentNode !== root()) root().appendChild(card);
-    place(rect);
+    if (moved) clampCard(); else place(rect);
     if (state !== 'busy') card.querySelector(state === 'done' ? '.lt-region-copy' : '.lt-region-close').focus({ preventScroll: true });
   }
   // 고른 범위의 오른쪽, 왼쪽, 아래, 위 순서로 자리가 있는 곳에 둔다. 어디에도 없으면 화면 안으로 당긴다
@@ -178,14 +185,51 @@
     card.style.left = Math.max(pad, Math.min(left, innerWidth - w - pad)) + 'px';
     card.style.top = Math.max(pad, Math.min(top, innerHeight - h - pad)) + 'px';
   }
+  // 머리줄을 끌어 카드를 옮긴다. 버튼 위에서 누른 것은 버튼 누르기로 둔다
+  function makeDraggable(head) {
+    let dx = 0, dy = 0, dragging = false;
+    head.addEventListener('pointerdown', (e) => {
+      if (!e.isTrusted || e.button !== 0 || e.target.closest('button')) return;
+      e.preventDefault();
+      const r = card.getBoundingClientRect();
+      dx = e.clientX - r.left; dy = e.clientY - r.top;
+      dragging = true;
+      head.setPointerCapture(e.pointerId);
+      card.classList.add('lt-moving');
+    });
+    head.addEventListener('pointermove', (e) => {
+      if (!e.isTrusted || !dragging) return;
+      moved = true;
+      card.style.left = e.clientX - dx + 'px';
+      card.style.top = e.clientY - dy + 'px';
+      clampCard();
+    });
+    const end = (e) => { if (!dragging) return; dragging = false; card?.classList.remove('lt-moving'); try { head.releasePointerCapture(e.pointerId); } catch {} };
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+  }
+  // 옮긴 카드가 화면 밖으로 나가지 않게 당긴다. 머리줄이 보여야 다시 잡을 수 있다
+  function clampCard() {
+    const pad = 8, r = card.getBoundingClientRect();
+    card.style.left = Math.max(pad, Math.min(r.left, innerWidth - r.width - pad)) + 'px';
+    card.style.top = Math.max(pad, Math.min(r.top, innerHeight - Math.min(r.height, 40) - pad)) + 'px';
+  }
+  function onOutside(e) {
+    if (!e.isTrusted || !card || card.contains(e.target)) return;
+    // 범위를 다시 고르는 막 위를 누른 것은 새 범위 고르기라서 여기서 닫지 않는다(고르면 카드를 새로 채운다)
+    if (mask && mask.contains(e.target)) return;
+    closeCard();
+  }
   function onCardKey(e) {
     if (e.type === 'keydown' && e.key === 'Escape' && card?.contains(e.target)) closeCard();
   }
   globalThis.__ltRegionKeys = onCardKey;
   function closeCard() {
     job++;
+    document.removeEventListener('pointerdown', onOutside, true);
     card?.remove();
     card = null;
+    moved = false;
   }
   document.addEventListener('fullscreenchange', () => { endSelect(); if (card) root().appendChild(card); });
 
