@@ -8,6 +8,8 @@
   const MAX_EDGE = 1568;
   const MIN_SIZE = 12;
   let mask = null, card = null, translator = null, job = 0;
+  // 카드에 보이는 번역의 Markdown 원문. 「복사」는 이것을 복사한다
+  let mdText = '';
   // 사용자가 카드를 끌어 옮겼으면 결과가 도착해도 고른 범위 옆으로 되돌리지 않는다
   let moved = false;
 
@@ -149,7 +151,7 @@
       card.querySelector('.lt-region-close').onclick = closeCard;
       card.querySelector('.lt-region-copy').onclick = async (e) => {
         const btn = e.currentTarget;
-        try { await navigator.clipboard.writeText(card.querySelector('.lt-region-body').textContent); btn.textContent = '복사함'; }
+        try { await navigator.clipboard.writeText(mdText || card.querySelector('.lt-region-body').textContent); btn.textContent = '복사함'; }
         catch { btn.textContent = '복사 실패'; }
         setTimeout(() => { btn.textContent = '복사'; }, 1500);
       };
@@ -165,12 +167,76 @@
       moved = false;
     }
     card.dataset.state = state;
-    card.querySelector('.lt-region-body').textContent = text;
+    const body = card.querySelector('.lt-region-body');
+    // 결과는 Markdown 으로 받아 몇 가지 꾸밈만 그린다. 진행 문구와 오류는 글자 그대로 둔다
+    mdText = state === 'done' ? text : '';
+    body.classList.toggle('lt-md', state === 'done');
+    if (state === 'done') body.replaceChildren(...renderMarkdown(text));
+    else body.textContent = text;
     card.querySelector('.lt-region-copy').hidden = state !== 'done';
     if (card.parentNode !== root()) root().appendChild(card);
     if (moved) clampCard(); else place(rect);
     if (state !== 'busy') card.querySelector(state === 'done' ? '.lt-region-copy' : '.lt-region-close').focus({ preventScroll: true });
   }
+  // ── 작은 Markdown 그리기. 제목(# ~ ###), 목록, 코드 블록, 인용, 단락과 굵게, 기울임, 인라인 코드만 다룬다.
+  // 모델 응답은 믿지 않는 글이라 innerHTML 을 쓰지 않고 요소를 만들어 textContent 로만 채운다. 링크와 그림은 만들지 않는다
+  const LIST = /^\s*([-*+]|\d+[.)])\s+/;
+  const BLOCK_START = /^(#{1,6}\s|```|>|\s*([-*+]|\d+[.)])\s)/;
+  function inline(parent, text) {
+    const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\s][^*]*\*)/g;
+    let i = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > i) parent.append(text.slice(i, m.index));
+      const t = m[0];
+      const tag = t[0] === '`' ? 'code' : t.startsWith('**') || t.startsWith('__') ? 'strong' : 'em';
+      const el = document.createElement(tag);
+      el.textContent = tag === 'strong' ? t.slice(2, -2) : t.slice(1, -1);
+      parent.append(el);
+      i = m.index + t.length;
+    }
+    if (i < text.length) parent.append(text.slice(i));
+  }
+  function renderMarkdown(md) {
+    const out = [], lines = md.replace(/\r/g, '').split('\n');
+    const el = (tag, text) => { const e = document.createElement(tag); if (text != null) inline(e, text); return e; };
+    for (let k = 0; k < lines.length;) {
+      const l = lines[k];
+      if (!l.trim()) { k++; continue; }
+      if (/^```/.test(l)) {
+        const buf = [];
+        for (k++; k < lines.length && !/^```/.test(lines[k]); k++) buf.push(lines[k]);
+        k++;
+        const pre = document.createElement('pre'), code = document.createElement('code');
+        code.textContent = buf.join('\n');
+        pre.append(code);
+        out.push(pre);
+        continue;
+      }
+      const h = l.match(/^(#{1,6})\s+(.*)$/);
+      if (h) { out.push(el('h' + Math.min(3, h[1].length), h[2].replace(/\s+#+\s*$/, ''))); k++; continue; }
+      if (LIST.test(l)) {
+        const list = document.createElement(/^\s*\d/.test(l) ? 'ol' : 'ul');
+        for (; k < lines.length && LIST.test(lines[k]); k++) list.append(el('li', lines[k].replace(LIST, '')));
+        out.push(list);
+        continue;
+      }
+      if (/^>\s?/.test(l)) {
+        const buf = [];
+        for (; k < lines.length && /^>\s?/.test(lines[k]); k++) buf.push(lines[k].replace(/^>\s?/, ''));
+        out.push(el('blockquote', buf.join(' ')));
+        continue;
+      }
+      // 단락 안의 줄바꿈은 그대로 살린다(슬라이드의 줄 나눔이 뜻을 가질 때가 있다)
+      const p = document.createElement('p');
+      for (let first = true; k < lines.length && lines[k].trim() && !BLOCK_START.test(lines[k]); k++, first = false) {
+        if (!first) p.append(document.createElement('br'));
+        inline(p, lines[k]);
+      }
+      out.push(p);
+    }
+    return out;
+  }
+
   // 고른 범위의 오른쪽, 왼쪽, 아래, 위 순서로 자리가 있는 곳에 둔다. 어디에도 없으면 화면 안으로 당긴다
   function place(rect) {
     const gap = 10, pad = 8;

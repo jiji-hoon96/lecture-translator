@@ -299,6 +299,25 @@
   padding: 10px 12px 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text;
 }
 #lt-region-card[data-state="busy"] .lt-region-body { color: oklch(0.99 0 0 / 0.62); }
+/* 번역 결과(Markdown 을 그린 것). 제목, 굵게, 기울임, 목록, 코드만 원문 모양을 따른다 */
+#lt-region-card .lt-region-body.lt-md { white-space: normal; }
+#lt-region-card .lt-md > * + * { margin-top: 0.7em; }
+#lt-region-card .lt-md h1, #lt-region-card .lt-md h2, #lt-region-card .lt-md h3 { display: block; font-weight: 700; line-height: 1.35; }
+#lt-region-card .lt-md h1 { font-size: 1.3em; }
+#lt-region-card .lt-md h2 { font-size: 1.15em; }
+#lt-region-card .lt-md h3 { font-size: 1.02em; }
+#lt-region-card .lt-md p { display: block; }
+#lt-region-card .lt-md strong { font-weight: 700; }
+#lt-region-card .lt-md em { font-style: italic; }
+#lt-region-card .lt-md ul, #lt-region-card .lt-md ol { display: block; padding-left: 1.3em; }
+#lt-region-card .lt-md ul { list-style: disc; }
+#lt-region-card .lt-md ol { list-style: decimal; }
+#lt-region-card .lt-md li { display: list-item; }
+#lt-region-card .lt-md li + li { margin-top: 0.25em; }
+#lt-region-card .lt-md code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.88em; padding: 0.1em 0.35em; border-radius: 4px; background: oklch(1 0 0 / 0.1); }
+#lt-region-card .lt-md pre { display: block; padding: 10px 12px; border-radius: 8px; background: oklch(0 0 0 / 0.35); white-space: pre-wrap; overflow-wrap: anywhere; }
+#lt-region-card .lt-md pre code { padding: 0; background: none; font-size: 13px; line-height: 1.55; }
+#lt-region-card .lt-md blockquote { display: block; padding-left: 0.8em; border-left: 2px solid oklch(1 0 0 / 0.25); color: oklch(0.99 0 0 / 0.8); }
 #lt-region-card[data-state="error"] .lt-region-body { color: oklch(0.76 0.14 25); }
 
 /* ── 페이지 전체 번역(page.js). 단락 아래에 붙는 번역. 사이트 CSS 가 p, span 에 건 규칙이 닿지 않게 따로 만든 태그다 */

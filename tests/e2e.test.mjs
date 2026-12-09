@@ -35,7 +35,7 @@ const server = http.createServer(async (req, res) => {
     let content = 'OK';
     const m = text.match(/\[Translate JSON\]\n(\{.*\})/s);
     if (m) { const o = JSON.parse(m[1]); content = JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, `번역됨: ${v}`]))); }
-    else if (Array.isArray(user)) content = text.includes('What word') ? 'HELLO' : '안녕 영역';
+    else if (Array.isArray(user)) content = text.includes('What word') ? 'HELLO' : '## 슬라이드 제목\n\n**안녕** 영역과 `code`\n\n- 첫째\n- 둘째\n\n<img src=x onerror="window.__xss=1">';
     else if (text.includes('[Transcript]')) content = '## 요약\n- 캐시 이야기';
     else if (text !== 'ping') content = '설명입니다';
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
@@ -189,6 +189,9 @@ const img = await until(() => llmLog.filter((l) => l.kind === 'image').length > 
 check('실제 마우스로 고른 범위는 이미지 번역 요청을 보낸다', !!img);
 const card = await until(async () => { const t = await lec.evaluate(() => document.getElementById('lt-region-card')?.innerText || ''); return t.includes('안녕 영역') ? t : null; });
 check('화면 번역 카드에 결과가 뜬다', !!card);
+const md = await lec.evaluate(() => { const b = document.querySelector('#lt-region-card .lt-region-body'); return { h2: b.querySelector('h2')?.textContent, strong: b.querySelector('strong')?.textContent, code: b.querySelector('code')?.textContent, li: b.querySelectorAll('li').length, img: !!b.querySelector('img'), xss: !!window.__xss, raw: b.textContent.includes('<img') }; });
+check('화면 번역 결과의 제목, 굵게, 코드, 목록이 모양대로 그려진다', md.h2 === '슬라이드 제목' && md.strong === '안녕' && md.code === 'code' && md.li === 2, JSON.stringify(md));
+check('번역 결과 속 HTML 은 요소가 되지 않고 글자로 남는다', !md.img && !md.xss && md.raw, JSON.stringify(md));
 // 카드를 머리줄로 끌어 옮기고, 페이지가 만든 가짜 pointerdown 으로는 닫히지 않고, 카드 밖을 실제로 누르면 닫힌다
 const head = await lec.locator('#lt-region-card .lt-region-title').boundingBox();
 const cardBefore = await lec.evaluate(() => { const r = document.getElementById('lt-region-card').getBoundingClientRect(); return { x: r.left, y: r.top }; });
