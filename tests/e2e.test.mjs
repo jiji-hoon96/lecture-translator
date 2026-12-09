@@ -49,6 +49,10 @@ const server = http.createServer(async (req, res) => {
     return res.end(vtt(n));
   }
   const n = Number((req.url.match(/\/lecture\/(\d+)/) || [])[1] || 1);
+  if (req.url.startsWith('/article')) {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>A</title><nav><ul><li>Home menu</li></ul></nav><h1>Event loop basics</h1><p id="p1">The call stack runs one frame at a time.</p><p id="ko">이미 한국어인 단락입니다.</p><pre><code>setTimeout(fn, 0)</code></pre>`);
+  }
   if (req.url.startsWith('/redirect-lecture')) {
     res.writeHead(200, { 'content-type': 'text/html' });
     return res.end(`<!doctype html><title>R</title><video><track kind="subtitles" srclang="en" default src="http://cdn.test/redir/05-lesson.vtt"></video>`);
@@ -199,7 +203,25 @@ check('페이지가 만든 가짜 바깥 클릭으로는 카드가 닫히지 않
 await lec.mouse.click(5, 790);
 check('카드 밖을 실제로 누르면 카드가 닫힌다', await lec.evaluate(() => !document.getElementById('lt-region-card')));
 
-// ── 7. 오류 기록
+// ── 7. 페이지 전체 번역: 팝업에서 켜고, 페이지의 가짜 클릭으로는 꺼지지 않고, 실제 클릭으로 끈다
+await lec.goto('http://lecture.test/article');
+await lec.waitForTimeout(800);
+const artTab = await tabIdOf('http://lecture.test/article');
+const batchBefore = llmLog.filter((l) => l.kind === 'batch').length;
+const pageOn = await opt.evaluate(async (id) => chrome.runtime.sendMessage({ type: 'PAGE_TOGGLE', tabId: id }), artTab);
+const pts = await until(async () => { const n = await lec.evaluate(() => document.querySelectorAll('lt-pt').length); return n >= 2 ? n : null; });
+const where = await lec.evaluate(() => [...document.querySelectorAll('lt-pt')].map((t) => t.parentElement.id || t.parentElement.tagName));
+check('페이지 번역을 켜면 제목과 단락 아래에 번역이 붙는다', pageOn?.on === true && !!pts && where.includes('p1') && where.includes('H1'), JSON.stringify(where));
+check('메뉴, 한국어 단락, 코드는 번역하지 않는다', !where.includes('LI') && !where.includes('ko') && !where.includes('PRE') && !where.includes('CODE'), JSON.stringify(where));
+check('페이지 번역 요청은 서비스 워커를 거쳐 키를 달고 갔다', llmLog.filter((l) => l.kind === 'batch').slice(batchBefore).every((l) => l.auth === `Bearer ${KEY}`) && llmLog.filter((l) => l.kind === 'batch').length > batchBefore);
+await lec.evaluate(() => document.querySelector('#lt-page-bar .lt-page-off').click());
+await lec.waitForTimeout(300);
+check('페이지가 만든 가짜 클릭으로는 페이지 번역이 꺼지지 않는다', await lec.evaluate(() => !!document.getElementById('lt-page-bar') && document.querySelectorAll('lt-pt').length > 0));
+await lec.locator('#lt-page-bar .lt-page-off').click();
+await lec.waitForTimeout(300);
+check('「원문만 보기」를 누르면 붙인 번역과 막대가 모두 사라진다', await lec.evaluate(() => !document.getElementById('lt-page-bar') && document.querySelectorAll('lt-pt').length === 0));
+
+// ── 8. 오류 기록
 const swErr = swErrors.filter((e) => !/Failed to load resource.*managed\.json|managed\.json/.test(e));
 console.log('\n서비스 워커 경고·오류:', swErrors.length ? swErrors : '없음');
 console.log('페이지 오류:', pageErrors.length ? pageErrors : '없음');
