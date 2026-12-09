@@ -317,6 +317,15 @@
 #lt-region-card .lt-md code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.88em; padding: 0.1em 0.35em; border-radius: 4px; background: oklch(1 0 0 / 0.1); }
 #lt-region-card .lt-md pre { display: block; padding: 10px 12px; border-radius: 8px; background: oklch(0 0 0 / 0.35); white-space: pre-wrap; overflow-wrap: anywhere; }
 #lt-region-card .lt-md pre code { padding: 0; background: none; font-size: 13px; line-height: 1.55; }
+#lt-region-card .lt-md figure { display: block; }
+#lt-region-card .lt-md figure img { display: block; max-width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1); background: oklch(1 0 0); }
+#lt-region-card .lt-md .lt-table { display: block; overflow-x: auto; }
+#lt-region-card .lt-md table { display: table; border-collapse: collapse; width: 100%; font-size: 0.92em; line-height: 1.45; }
+#lt-region-card .lt-md thead { display: table-header-group; }
+#lt-region-card .lt-md tbody { display: table-row-group; }
+#lt-region-card .lt-md tr { display: table-row; }
+#lt-region-card .lt-md th, #lt-region-card .lt-md td { display: table-cell; padding: 5px 8px; border: 1px solid oklch(1 0 0 / 0.14); text-align: left; vertical-align: top; }
+#lt-region-card .lt-md th { font-weight: 600; background: oklch(1 0 0 / 0.06); }
 #lt-region-card .lt-md blockquote { display: block; padding-left: 0.8em; border-left: 2px solid oklch(1 0 0 / 0.25); color: oklch(0.99 0 0 / 0.8); }
 #lt-region-card[data-state="error"] .lt-region-body { color: oklch(0.76 0.14 25); }
 

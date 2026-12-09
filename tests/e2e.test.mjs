@@ -18,7 +18,7 @@ const vtt = (n) => 'WEBVTT\n\n' + Array.from({ length: 6 }, (_, i) => `00:00:0${
 const page = (n, host) => `<!doctype html><html><head><title>Lesson ${n}</title></head><body>
 <h1>Lesson ${n} (${host})</h1>
 <video id="v" width="640" height="360" controls><track kind="subtitles" srclang="en" default src="http://cdn.test/c/0${n}-lesson.vtt"></video>
-<div id="slide" style="font:32px sans-serif;padding:20px;background:#fff;color:#000;width:400px">Hello Region</div>
+<div id="slide" style="font:32px sans-serif;padding:20px;background:#fff;color:#000;width:400px">Hello Region<canvas id="fig" width="160" height="80" style="display:block;margin-top:8px;background:#36c"></canvas></div>
 <a id="next" href="/lecture/${n + 1}">next</a>
 </body></html>`;
 const server = http.createServer(async (req, res) => {
@@ -35,7 +35,7 @@ const server = http.createServer(async (req, res) => {
     let content = 'OK';
     const m = text.match(/\[Translate JSON\]\n(\{.*\})/s);
     if (m) { const o = JSON.parse(m[1]); content = JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, `번역됨: ${v}`]))); }
-    else if (Array.isArray(user)) content = text.includes('What word') ? 'HELLO' : '## 슬라이드 제목\n\n**안녕** 영역과 `code`\n\n- 첫째\n- 둘째\n\n<img src=x onerror="window.__xss=1">';
+    else if (Array.isArray(user)) content = text.includes('What word') ? 'HELLO' : '## 슬라이드 제목\n\n**안녕** 영역과 `code`\n\n- 첫째\n- 둘째\n\n' + (text.includes('[[figure 1]] at left') ? '[[figure 1]]\n\n| 항목 | 값 |\n|---|---|\n| 지연 | 3ms |\n\n' : '') + '<img src=x onerror="window.__xss=1">';
     else if (text.includes('[Transcript]')) content = '## 요약\n- 캐시 이야기';
     else if (text !== 'ping') content = '설명입니다';
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
@@ -189,9 +189,12 @@ const img = await until(() => llmLog.filter((l) => l.kind === 'image').length > 
 check('실제 마우스로 고른 범위는 이미지 번역 요청을 보낸다', !!img);
 const card = await until(async () => { const t = await lec.evaluate(() => document.getElementById('lt-region-card')?.innerText || ''); return t.includes('안녕 영역') ? t : null; });
 check('화면 번역 카드에 결과가 뜬다', !!card);
-const md = await lec.evaluate(() => { const b = document.querySelector('#lt-region-card .lt-region-body'); return { h2: b.querySelector('h2')?.textContent, strong: b.querySelector('strong')?.textContent, code: b.querySelector('code')?.textContent, li: b.querySelectorAll('li').length, img: !!b.querySelector('img'), xss: !!window.__xss, raw: b.textContent.includes('<img') }; });
+const md = await lec.evaluate(() => { const b = document.querySelector('#lt-region-card .lt-region-body'); return { h2: b.querySelector('h2')?.textContent, strong: b.querySelector('strong')?.textContent, code: b.querySelector('code')?.textContent, li: b.querySelectorAll('li').length, img: [...b.querySelectorAll('img')].some((i) => !i.closest('figure') || !i.src.startsWith('data:')), xss: !!window.__xss, raw: b.textContent.includes('<img') }; });
 check('화면 번역 결과의 제목, 굵게, 코드, 목록이 모양대로 그려진다', md.h2 === '슬라이드 제목' && md.strong === '안녕' && md.code === 'code' && md.li === 2, JSON.stringify(md));
 check('번역 결과 속 HTML 은 요소가 되지 않고 글자로 남는다', !md.img && !md.xss && md.raw, JSON.stringify(md));
+const figs = await lec.evaluate(() => { const b = document.querySelector('#lt-region-card .lt-region-body'); const kids = [...b.children].map((c) => c.tagName); return { kids, imgs: [...b.querySelectorAll('figure img')].map((i) => i.src.slice(0, 22) + ':' + i.naturalWidth), th: [...b.querySelectorAll('th')].map((t) => t.textContent), td: [...b.querySelectorAll('td')].map((t) => t.textContent) }; });
+check('범위 안의 그림을 페이지 요소 위치로 잘라 표시 자리에 넣는다', figs.imgs.length === 1 && /^data:image\/(png|jpeg)/.test(figs.imgs[0]) && !figs.imgs[0].endsWith(':0') && figs.kids.indexOf('FIGURE') > figs.kids.indexOf('UL'), JSON.stringify(figs));
+check('표는 칸까지 번역된 표로 그린다', figs.th.join() === '항목,값' && figs.td.join() === '지연,3ms', JSON.stringify(figs));
 // 카드를 머리줄로 끌어 옮기고, 페이지가 만든 가짜 pointerdown 으로는 닫히지 않고, 카드 밖을 실제로 누르면 닫힌다
 const head = await lec.locator('#lt-region-card .lt-region-title').boundingBox();
 const cardBefore = await lec.evaluate(() => { const r = document.getElementById('lt-region-card').getBoundingClientRect(); return { x: r.left, y: r.top }; });

@@ -80,9 +80,40 @@
     mask = null;
   }
 
+  // ── 고른 범위 안의 그림 찾기. 페이지 요소의 실제 위치를 재므로 모델이 좌표를 짐작할 필요가 없다.
+  // 범위를 거의 다 덮는 그림(슬라이드 사진 한 장 등)은 글을 읽어야 할 대상이라 그림으로 떼지 않는다. 영상은 늘 글로 읽는다
+  const FIG = 'img, svg, canvas, picture, [role="img"]';
+  const MAX_FIGS = 6, MIN_FIG = 40;
+  function findFigures(sel) {
+    const area = sel.width * sel.height, found = [];
+    for (const el of document.querySelectorAll(FIG)) {
+      if (el.closest('[id^="lt-"]') || found.some((f) => f.el.contains(el) || el.contains(f.el))) continue;
+      const r = el.getBoundingClientRect();
+      const left = Math.max(r.left, sel.left), top = Math.max(r.top, sel.top);
+      const right = Math.min(r.right, sel.left + sel.width), bottom = Math.min(r.bottom, sel.top + sel.height);
+      const w = right - left, h = bottom - top;
+      if (w < MIN_FIG || h < MIN_FIG) continue;
+      // 그림의 절반 넘게 범위 안에 들어와야 하고, 범위의 85% 넘게 덮으면 그림이 아니라 읽을 화면으로 본다
+      if (w * h < r.width * r.height * 0.5 || w * h > area * 0.85) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+      found.push({ el, rect: { left, top, width: w, height: h } });
+      if (found.length >= MAX_FIGS) break;
+    }
+    // 읽는 순서(위에서 아래, 같은 줄이면 왼쪽부터)로 번호를 매긴다
+    found.sort((a, b) => (Math.abs(a.rect.top - b.rect.top) < 8 ? a.rect.left - b.rect.left : a.rect.top - b.rect.top));
+    const f2 = (v) => Math.round(v * 100) / 100;
+    return found.map((f, i) => ({
+      n: i + 1, rect: f.rect,
+      x: f2((f.rect.left - sel.left) / sel.width), y: f2((f.rect.top - sel.top) / sel.height),
+      w: f2(f.rect.width / sel.width), h: f2(f.rect.height / sel.height),
+    }));
+  }
+
   // ── 찍고 자르기
   const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  async function capture(rect) {
+  // 고른 범위는 모델에 보낼 사진(url)으로, 그 안의 그림은 카드에 넣을 사진(crops)으로 같은 화면 사진에서 자른다
+  async function capture(rect, figures = []) {
     // 확장이 띄운 것(카드, 자막 박스, 기록 패널, 버튼)이 사진에 찍히지 않게 잠깐 숨기고 두 프레임 기다린다.
     // 자막 박스는 슬라이드 위에 있는 일이 많아서, 숨기지 않으면 한국어 자막이 「번역」에 섞여 돌아온다
     const ours = [card, ...['lt-overlay', 'lt-panel', 'lt-panel-btn', 'lt-fallback-btn'].map((id) => document.getElementById(id))].filter(Boolean);
@@ -104,29 +135,35 @@
     const scale = img.naturalWidth / innerWidth;
     const sx = Math.round(rect.left * scale), sy = Math.round(rect.top * scale);
     const sw = Math.round(rect.width * scale), sh = Math.round(rect.height * scale);
-    const k = Math.min(1, MAX_EDGE / Math.max(sw, sh));
+    const url = crop(img, sx, sy, sw, sh, MAX_EDGE, 4_000_000);
+    const crops = figures.map((f) => crop(img, Math.round(f.rect.left * scale), Math.round(f.rect.top * scale), Math.round(f.rect.width * scale), Math.round(f.rect.height * scale), 1200, 1_500_000));
+    return { url, crops };
+  }
+  function crop(img, sx, sy, sw, sh, maxEdge, maxLen) {
+    const k = Math.min(1, maxEdge / Math.max(sw, sh));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(sw * k));
     canvas.height = Math.max(1, Math.round(sh * k));
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-    // 글자 사진은 PNG 가 선명하다. 너무 크면(이미지 한 장 5MB 한도) JPEG 로 바꾼다
-    let url = canvas.toDataURL('image/png');
-    if (url.length > 4_000_000) url = canvas.toDataURL('image/jpeg', 0.9);
-    return url;
+    // 글자 사진은 PNG 가 선명하다. 너무 크면(모델 쪽 이미지 한 장 5MB 한도, 카드 그림은 가볍게) JPEG 로 바꾼다
+    const png = canvas.toDataURL('image/png');
+    return png.length > maxLen ? canvas.toDataURL('image/jpeg', 0.88) : png;
   }
 
   async function translateRect(rect) {
     const my = ++job;
     showCard(rect, { state: 'busy', text: '화면을 읽고 번역하는 중…' });
     try {
-      const url = await capture(rect);
+      const figures = findFigures(rect);
+      const { url, crops } = await capture(rect, figures);
       if (my !== job) return;
       const tr = await getTranslator();
-      const text = await tr.translateImage(url);
+      const text = await tr.translateImage(url, figures);
       if (my !== job) return;
-      showCard(rect, text ? { state: 'done', text } : { state: 'error', text: '고른 범위에서 글자를 찾지 못했습니다. 조금 더 넓게 골라 보세요.' });
+      // 글이 없어도 그림이 있으면 그림만이라도 보여 준다
+      showCard(rect, text || crops.length ? { state: 'done', text, figs: crops } : { state: 'error', text: '고른 범위에서 글자를 찾지 못했습니다. 조금 더 넓게 골라 보세요.' });
     } catch (e) {
       if (my !== job) return;
       showCard(rect, { state: 'error', text: readable(String(e.message || e)) });
@@ -141,7 +178,7 @@
   }
 
   // ── 결과 카드
-  function showCard(rect, { state, text }) {
+  function showCard(rect, { state, text, figs = [] }) {
     if (!card) {
       card = document.createElement('div');
       card.id = 'lt-region-card';
@@ -151,7 +188,15 @@
       card.querySelector('.lt-region-close').onclick = closeCard;
       card.querySelector('.lt-region-copy').onclick = async (e) => {
         const btn = e.currentTarget;
-        try { await navigator.clipboard.writeText(mdText || card.querySelector('.lt-region-body').textContent); btn.textContent = '복사함'; }
+        const body = card.querySelector('.lt-region-body');
+        const plain = mdText || body.textContent;
+        try {
+          // 그림이 있으면 HTML 도 함께 넣어서, 문서 편집기에 붙이면 그림까지 들어가게 한다. 안 되면 Markdown 글만 넣는다
+          if (body.querySelector('img') && globalThis.ClipboardItem) {
+            await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([plain], { type: 'text/plain' }), 'text/html': new Blob([body.innerHTML], { type: 'text/html' }) })]).catch(() => navigator.clipboard.writeText(plain));
+          } else await navigator.clipboard.writeText(plain);
+          btn.textContent = '복사함';
+        }
         catch { btn.textContent = '복사 실패'; }
         setTimeout(() => { btn.textContent = '복사'; }, 1500);
       };
@@ -169,9 +214,9 @@
     card.dataset.state = state;
     const body = card.querySelector('.lt-region-body');
     // 결과는 Markdown 으로 받아 몇 가지 꾸밈만 그린다. 진행 문구와 오류는 글자 그대로 둔다
-    mdText = state === 'done' ? text : '';
+    mdText = state === 'done' ? text.replace(FIG_LINE, (_, n) => `[그림 ${n}]`) : '';
     body.classList.toggle('lt-md', state === 'done');
-    if (state === 'done') body.replaceChildren(...renderMarkdown(text));
+    if (state === 'done') body.replaceChildren(...renderMarkdown(text, figs));
     else body.textContent = text;
     card.querySelector('.lt-region-copy').hidden = state !== 'done';
     if (card.parentNode !== root()) root().appendChild(card);
@@ -181,7 +226,12 @@
   // ── 작은 Markdown 그리기. 제목(# ~ ###), 목록, 코드 블록, 인용, 단락과 굵게, 기울임, 인라인 코드만 다룬다.
   // 모델 응답은 믿지 않는 글이라 innerHTML 을 쓰지 않고 요소를 만들어 textContent 로만 채운다. 링크와 그림은 만들지 않는다
   const LIST = /^\s*([-*+]|\d+[.)])\s+/;
-  const BLOCK_START = /^(#{1,6}\s|```|>|\s*([-*+]|\d+[.)])\s)/;
+  const FIG_LINE = /^\s*\[\[\s*figure\s+(\d+)\s*\]\]\s*$/gim;
+  const IS_FIG = /^\s*\[\[\s*figure\s+(\d+)\s*\]\]\s*$/i;
+  const TABLE_ROW = /^\s*\|.*\|\s*$/;
+  const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+  const BLOCK_START = /^(#{1,6}\s|```|>|\s*([-*+]|\d+[.)])\s|\s*\||\s*\[\[\s*figure)/i;
+  const cells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
   function inline(parent, text) {
     const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\s][^*]*\*)/g;
     let i = 0, m;
@@ -196,8 +246,18 @@
     }
     if (i < text.length) parent.append(text.slice(i));
   }
-  function renderMarkdown(md) {
-    const out = [], lines = md.replace(/\r/g, '').split('\n');
+  // figs: 카드가 잘라 둔 그림(data:image URL). [[figure n]] 줄 자리에 넣고, 모델이 빠뜨린 그림은 맨 끝에 붙인다
+  function renderMarkdown(md, figs = []) {
+    const out = [], lines = md.replace(/\r/g, '').split('\n'), used = new Set();
+    const figure = (n) => {
+      const src = figs[n - 1];
+      if (!src || used.has(n) || !/^data:image\/(png|jpeg);base64,/.test(src)) return null;
+      used.add(n);
+      const f = document.createElement('figure'), im = document.createElement('img');
+      im.src = src; im.alt = `그림 ${n}`; im.draggable = false;
+      f.append(im);
+      return f;
+    };
     const el = (tag, text) => { const e = document.createElement(tag); if (text != null) inline(e, text); return e; };
     for (let k = 0; k < lines.length;) {
       const l = lines[k];
@@ -210,6 +270,20 @@
         code.textContent = buf.join('\n');
         pre.append(code);
         out.push(pre);
+        continue;
+      }
+      const fm = l.match(IS_FIG);
+      if (fm) { const f = figure(Number(fm[1])); if (f) out.push(f); k++; continue; }
+      if (TABLE_ROW.test(l) && TABLE_SEP.test(lines[k + 1] || '')) {
+        const table = document.createElement('table'), thead = document.createElement('thead'), tbody = document.createElement('tbody');
+        const tr = (row, tag) => { const r = document.createElement('tr'); for (const c of cells(row)) { const td = document.createElement(tag); inline(td, c); r.append(td); } return r; };
+        thead.append(tr(l, 'th'));
+        for (k += 2; k < lines.length && TABLE_ROW.test(lines[k]); k++) tbody.append(tr(lines[k], 'td'));
+        table.append(thead, tbody);
+        const wrap = document.createElement('div');
+        wrap.className = 'lt-table';
+        wrap.append(table);
+        out.push(wrap);
         continue;
       }
       const h = l.match(/^(#{1,6})\s+(.*)$/);
@@ -228,12 +302,14 @@
       }
       // 단락 안의 줄바꿈은 그대로 살린다(슬라이드의 줄 나눔이 뜻을 가질 때가 있다)
       const p = document.createElement('p');
-      for (let first = true; k < lines.length && lines[k].trim() && !BLOCK_START.test(lines[k]); k++, first = false) {
+      // 첫 줄은 늘 먹는다. 표 줄이나 그림 표시처럼 생겼지만 형식이 틀린 줄에서 멈춰 같은 줄을 계속 도는 일이 없게
+      for (let first = true; k < lines.length && lines[k].trim() && (first || !BLOCK_START.test(lines[k])); k++, first = false) {
         if (!first) p.append(document.createElement('br'));
         inline(p, lines[k]);
       }
       out.push(p);
     }
+    for (let n = 1; n <= figs.length; n++) { const f = figure(n); if (f) out.push(f); }
     return out;
   }
 
