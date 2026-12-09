@@ -187,13 +187,13 @@ const card = await until(async () => { const t = await lec.evaluate(() => docume
 check('화면 번역 카드에 결과가 뜬다', !!card);
 // 카드를 머리줄로 끌어 옮기고, 페이지가 만든 가짜 pointerdown 으로는 닫히지 않고, 카드 밖을 실제로 누르면 닫힌다
 const head = await lec.locator('#lt-region-card .lt-region-title').boundingBox();
-const before = await lec.evaluate(() => { const r = document.getElementById('lt-region-card').getBoundingClientRect(); return { x: r.left, y: r.top }; });
+const cardBefore = await lec.evaluate(() => { const r = document.getElementById('lt-region-card').getBoundingClientRect(); return { x: r.left, y: r.top }; });
 await lec.mouse.move(head.x + 5, head.y + head.height / 2);
 await lec.mouse.down();
 await lec.mouse.move(head.x - 195, head.y + head.height / 2 + 150, { steps: 8 });
 await lec.mouse.up();
-const after = await lec.evaluate(() => { const r = document.getElementById('lt-region-card').getBoundingClientRect(); return { x: r.left, y: r.top }; });
-check('화면 번역 카드를 머리줄로 끌어 옮길 수 있다', Math.abs(after.x - before.x - -200) < 3 && Math.abs(after.y - before.y - 150) < 3, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+const cardAfter = await lec.evaluate(() => { const r = document.getElementById('lt-region-card').getBoundingClientRect(); return { x: r.left, y: r.top }; });
+check('화면 번역 카드를 머리줄로 끌어 옮길 수 있다', Math.abs(cardAfter.x - cardBefore.x + 200) < 3 && Math.abs(cardAfter.y - cardBefore.y - 150) < 3, `${JSON.stringify(cardBefore)} -> ${JSON.stringify(cardAfter)}`);
 await lec.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })));
 check('페이지가 만든 가짜 바깥 클릭으로는 카드가 닫히지 않는다', await lec.evaluate(() => !!document.getElementById('lt-region-card')));
 await lec.mouse.click(5, 790);
