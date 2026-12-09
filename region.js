@@ -221,6 +221,12 @@
     card.querySelector('.lt-region-copy').hidden = state !== 'done';
     if (card.parentNode !== root()) root().appendChild(card);
     if (moved) clampCard(); else place(rect);
+    // 그림은 늦게 읽혀서 카드 높이가 나중에 늘어난다. 다 읽으면 자리를 다시 잡는다(사용자가 옮긴 카드는 화면 안으로만 당긴다)
+    const imgs = [...body.querySelectorAll('img')];
+    if (imgs.length) {
+      const mine = card;
+      Promise.all(imgs.map((i) => i.decode().catch(() => {}))).then(() => { if (card === mine) { if (moved) clampCard(); else place(rect); } });
+    }
     if (state !== 'busy') card.querySelector(state === 'done' ? '.lt-region-copy' : '.lt-region-close').focus({ preventScroll: true });
   }
   // ── 작은 Markdown 그리기. 제목(# ~ ###), 목록, 코드 블록, 인용, 단락과 굵게, 기울임, 인라인 코드만 다룬다.
