@@ -83,7 +83,16 @@
   // ── 고른 범위 안의 그림 찾기. 페이지 요소의 실제 위치를 재므로 모델이 좌표를 짐작할 필요가 없다.
   // 범위를 거의 다 덮는 그림(슬라이드 사진 한 장 등)은 글을 읽어야 할 대상이라 그림으로 떼지 않는다. 영상은 늘 글로 읽는다
   const FIG = 'img, svg, canvas, picture, [role="img"]';
-  const MAX_FIGS = 6, MIN_FIG = 40;
+  // 아이콘과 프로필 사진은 그림으로 떼지 않는다. 짧은 변이 96px 보다 작거나 동그랗게 잘린 것은 건너뛴다
+  const MAX_FIGS = 6, MIN_FIG = 96;
+  // 프로필 사진은 대개 그림이나 그 바깥 상자를 동그랗게 자른다(border-radius 50%)
+  function isRound(el) {
+    for (let e = el, i = 0; e && i < 4; e = e.parentElement, i++) {
+      const r = getComputedStyle(e).borderTopLeftRadius, w = e.getBoundingClientRect().width;
+      if (r.endsWith('%') ? parseFloat(r) >= 40 : parseFloat(r) >= w * 0.4 && w > 0) return true;
+    }
+    return false;
+  }
   function findFigures(sel) {
     const area = sel.width * sel.height, found = [];
     for (const el of document.querySelectorAll(FIG)) {
@@ -97,6 +106,7 @@
       if (w * h < r.width * r.height * 0.5 || w * h > area * 0.85) continue;
       const cs = getComputedStyle(el);
       if (cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+      if (isRound(el)) continue;
       found.push({ el, rect: { left, top, width: w, height: h } });
       if (found.length >= MAX_FIGS) break;
     }
@@ -184,6 +194,7 @@
       card.id = 'lt-region-card';
       card.setAttribute('role', 'dialog');
       card.setAttribute('aria-label', '화면 번역');
+      card.tabIndex = -1;
       card.innerHTML = '<div class="lt-region-head"><span class="lt-region-title">화면 번역</span><button type="button" class="lt-region-copy">복사</button><button type="button" class="lt-region-close" aria-label="닫기">×</button></div><div class="lt-region-body" aria-live="polite"></div>';
       card.querySelector('.lt-region-close').onclick = closeCard;
       card.querySelector('.lt-region-copy').onclick = async (e) => {
@@ -227,7 +238,8 @@
       const mine = card;
       Promise.all(imgs.map((i) => i.decode().catch(() => {}))).then(() => { if (card === mine) { if (moved) clampCard(); else place(rect); } });
     }
-    if (state !== 'busy') card.querySelector(state === 'done' ? '.lt-region-copy' : '.lt-region-close').focus({ preventScroll: true });
+    // 키보드(Esc)로 닫을 수 있게 포커스는 옮기되, 버튼이 아니라 카드 자체에 둔다. 버튼에 두면 Alt+S 로 연 뒤라 포커스 테두리가 버튼에 생긴다
+    if (state !== 'busy') card.focus({ preventScroll: true });
   }
   // ── 작은 Markdown 그리기. 제목(# ~ ###), 목록, 코드 블록, 인용, 단락과 굵게, 기울임, 인라인 코드만 다룬다.
   // 모델 응답은 믿지 않는 글이라 innerHTML 을 쓰지 않고 요소를 만들어 textContent 로만 채운다. 링크와 그림은 만들지 않는다

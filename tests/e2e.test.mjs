@@ -18,7 +18,7 @@ const vtt = (n) => 'WEBVTT\n\n' + Array.from({ length: 6 }, (_, i) => `00:00:0${
 const page = (n, host) => `<!doctype html><html><head><title>Lesson ${n}</title></head><body>
 <h1>Lesson ${n} (${host})</h1>
 <video id="v" width="640" height="360" controls><track kind="subtitles" srclang="en" default src="http://cdn.test/c/0${n}-lesson.vtt"></video>
-<div id="slide" style="font:32px sans-serif;padding:20px;background:#fff;color:#000;width:400px">Hello Region<canvas id="fig" width="160" height="80" style="display:block;margin-top:8px;background:#36c"></canvas></div>
+<div id="slide" style="font:32px sans-serif;padding:20px;background:#fff;color:#000;width:400px">Hello Region<canvas id="fig" width="200" height="110" style="display:block;margin-top:8px;background:#36c"></canvas><canvas id="avatar" width="120" height="120" style="display:block;margin-top:8px;border-radius:50%;background:#c63"></canvas></div>
 <a id="next" href="/lecture/${n + 1}">next</a>
 </body></html>`;
 const server = http.createServer(async (req, res) => {
@@ -194,6 +194,9 @@ check('화면 번역 결과의 제목, 굵게, 코드, 목록이 모양대로 �
 check('번역 결과 속 HTML 은 요소가 되지 않고 글자로 남는다', !md.img && !md.xss && md.raw, JSON.stringify(md));
 const figs = await lec.evaluate(() => { const b = document.querySelector('#lt-region-card .lt-region-body'); const kids = [...b.children].map((c) => c.tagName); return { kids, imgs: [...b.querySelectorAll('figure img')].map((i) => i.src.slice(0, 22) + ':' + i.naturalWidth), th: [...b.querySelectorAll('th')].map((t) => t.textContent), td: [...b.querySelectorAll('td')].map((t) => t.textContent) }; });
 check('범위 안의 그림을 페이지 요소 위치로 잘라 표시 자리에 넣는다', figs.imgs.length === 1 && /^data:image\/(png|jpeg)/.test(figs.imgs[0]) && !figs.imgs[0].endsWith(':0') && figs.kids.indexOf('FIGURE') > figs.kids.indexOf('UL'), JSON.stringify(figs));
+check('동그란 프로필 사진은 그림으로 떼지 않는다(그림은 하나만 들어간다)', figs.imgs.length === 1, JSON.stringify(figs.imgs));
+const focus = await lec.evaluate(() => ({ id: document.activeElement?.id, cls: document.activeElement?.className }));
+check('결과가 뜨면 포커스는 복사 버튼이 아니라 카드 자체에 간다', focus.id === 'lt-region-card', JSON.stringify(focus));
 check('표는 칸까지 번역된 표로 그린다', figs.th.join() === '항목,값' && figs.td.join() === '지연,3ms', JSON.stringify(figs));
 // 카드를 머리줄로 끌어 옮기고, 페이지가 만든 가짜 pointerdown 으로는 닫히지 않고, 카드 밖을 실제로 누르면 닫힌다
 const head = await lec.locator('#lt-region-card .lt-region-title').boundingBox();

@@ -280,6 +280,7 @@
   font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
   font-size: 15px; line-height: 1.6; text-align: left; direction: ltr;
 }
+#lt-region-card:focus, #lt-region-card:focus-visible { outline: none; }
 #lt-region-card .lt-region-head {
   display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 12px;
   border-bottom: 1px solid oklch(1 0 0 / 0.08);
